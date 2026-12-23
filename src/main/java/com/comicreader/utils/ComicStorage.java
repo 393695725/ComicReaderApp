@@ -39,7 +39,6 @@ public class ComicStorage {
     private static final String KEY_BOOKSHELF_STYLE = "bookshelf_style"; // 书架展示样式：native/cardwall/bottomtab
     private static final String KEY_FAB_POS_X = "fab_pos_x"; // 悬浮球中心 X 归一化坐标（0..1）
     private static final String KEY_FAB_POS_Y = "fab_pos_y"; // 悬浮球中心 Y 归一化坐标（0..1）
-    private static final String KEY_READER_COMPARE_ENABLED = "reader_compare_enabled"; // 阅读对比功能开关（默认关闭）
     private static final String KEY_COMPARE_WIN_X = "compare_win_x"; // 对比悬浮窗中心 X 归一化坐标（0..1）
     private static final String KEY_COMPARE_WIN_Y = "compare_win_y"; // 对比悬浮窗中心 Y 归一化坐标（0..1）
     private static final String KEY_COMPARE_WIN_SCALE_X = "compare_win_scale_x"; // 对比悬浮窗宽度比例（1f~2f，默认 1f）
@@ -931,16 +930,6 @@ public class ComicStorage {
 
     public float getFabPosY() {
         return preferences.getFloat(KEY_FAB_POS_Y, 0.86f);
-    }
-
-    // 阅读对比功能开关：默认关闭；开启后阅读器才显示对比悬浮窗与页码行切换按钮
-    public void saveCompareEnabled(boolean enabled) {
-        preferences.edit().putBoolean(KEY_READER_COMPARE_ENABLED, enabled).apply();
-    }
-
-    /** 加载「阅读对比」功能开关（默认关闭） */
-    public boolean loadCompareEnabled() {
-        return preferences.getBoolean(KEY_READER_COMPARE_ENABLED, false);
     }
 
     // 阅读对比悬浮窗位置：以主容器可视区域归一化中心坐标存储，互换重建/重启后恢复

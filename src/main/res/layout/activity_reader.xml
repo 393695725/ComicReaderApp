@@ -749,33 +749,6 @@
                             android:layout_marginLeft="16dp" />
                 </LinearLayout>
 
-                <!-- 阅读对比（默认关闭；开启后页码行出现切换按钮、右上角出现对比悬浮窗） -->
-                <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingVertical="12dp">
-
-                    <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="阅读对比"
-                            android:textColor="@color/white"
-                            android:textSize="16sp" />
-
-                    <Button
-                            android:id="@+id/compare_feature_switch_button"
-                            android:layout_width="200dp"
-                            android:layout_height="40dp"
-                            android:background="#666666"
-                            android:text="关闭"
-                            android:textColor="@color/white"
-                            android:textSize="14sp"
-                            android:layout_marginLeft="16dp" />
-                </LinearLayout>
-
                 <!-- 屏幕旋转（自动 / 关闭 / 手动；手动＝点一次在当前朝向上再转 90°） -->
                 <LinearLayout
                         android:layout_width="match_parent"
