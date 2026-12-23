@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 双三角「快进」样式：两个实心右向三角并排（原先是一个带尾巴的单箭头） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.5,18 L12,12 L3.5,6 Z M12.5,6 L20.5,12 L12.5,18 Z" />
+</vector>

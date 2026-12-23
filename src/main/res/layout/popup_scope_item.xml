@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  下拉菜单条目（排序菜单 / 搜索范围菜单共用）：
+  [文字][可选的方向图标]。图标默认 GONE（搜索范围菜单不显示），
+  排序菜单里只给「当前排序项」显示，正序 ↑ / 倒序 ↓ 各一枚。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="11dp">
+
+    <TextView
+        android:id="@+id/text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="16sp" />
+
+    <ImageView
+        android:id="@+id/sort_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginStart="6dp"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+</LinearLayout>

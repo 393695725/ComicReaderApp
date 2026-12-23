@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  浏览模式视图（漫画页专用，直接读磁盘目录、不导入书库）。
+  ★由 activity_main.xml 用 <include android:id="@+id/browse_container"> 引入：约束在工具栏下沿到底部，
+    盖住书架条 / 横向滚动条 / 漫画 ViewPager，但**不遮工具栏**。
+  ★根布局背景透明：容器底色由 MainActivity.refreshBrowseTheme() 按昼夜设（项目无 values-night）。
+  ★文本刻意不在 XML 里写死颜色（昼夜必须由代码切换）；文案也全部由代码设置
+    （运行期提示语按项目约定直接写 Java 字面量，不建 string 资源）。
+  顶部 header（browse_header）可点 = 回上一级；长按 = 重新选择根目录。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:orientation="vertical">
+
+    <!-- 顶部：↑ + 目录名 / 路径 / 统计 + 排序按钮 -->
+    <LinearLayout
+            android:id="@+id/browse_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
+
+        <ImageButton
+                android:id="@+id/browse_up_button"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="上一级"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_parent_folder" />
+
+        <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
+
+            <TextView
+                    android:id="@+id/browse_dir_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+            <!-- 路径副行：超长时从中间省略（保留开头的存储根与结尾的当前目录名） -->
+            <TextView
+                    android:id="@+id/browse_path"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="middle"
+                    android:maxLines="1"
+                    android:textSize="11sp" />
+
+            <TextView
+                    android:id="@+id/browse_stats"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textSize="11sp" />
+        </LinearLayout>
+
+        <ImageButton
+                android:id="@+id/browse_sort_button"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="排序方式"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sort" />
+    </LinearLayout>
+
+    <!-- 列表区：RecyclerView + 空态 + 加载中（三者叠放，互斥显示） -->
+    <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/browse_recycler"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingStart="4dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="8dp"
+                android:scrollbars="vertical" />
+
+        <TextView
+                android:id="@+id/browse_empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+        <ProgressBar
+                android:id="@+id/browse_loading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:visibility="gone" />
+    </FrameLayout>
+
+</LinearLayout>

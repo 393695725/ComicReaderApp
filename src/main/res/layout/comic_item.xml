@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+                                   xmlns:app="http://schemas.android.com/apk/res-auto"
+                                   android:layout_width="match_parent"
+                                   android:layout_height="wrap_content"
+                                   android:layout_margin="0dp"
+                                   android:background="@color/cardBackground"
+                                   android:clickable="true"
+                                   android:focusable="true"
+                                   android:foreground="?attr/selectableItemBackground"
+                                   app:cardCornerRadius="18dp"
+                                   app:cardElevation="2dp"
+                                   app:cardUseCompatPadding="true">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+        <ImageView
+                android:id="@+id/comic_cover"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:scaleType="centerCrop"
+                android:src="@android:drawable/ic_menu_gallery"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintDimensionRatio="3:4" />
+
+        <TextView
+                android:id="@+id/comic_title"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:padding="4dp"
+                android:textColor="@color/textPrimary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_horizontal|center_vertical"
+                app:layout_constraintTop_toBottomOf="@id/comic_cover"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent" />
+
+        <TextView
+                android:id="@+id/comic_progress"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:background="#80000000"
+                android:textColor="@color/white"
+                android:textSize="10sp"
+                android:gravity="center"
+                android:layout_margin="4dp"
+                android:fontFamily="sans-serif-medium"
+                app:layout_constraintTop_toTopOf="@id/comic_cover"
+                app:layout_constraintStart_toStartOf="@id/comic_cover" />
+
+        <!-- 收藏按钮（移至封面右下角，避免与左上角进度条在「小」视图下重叠） -->
+        <ImageView
+                android:id="@+id/favorite_button"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_margin="4dp"
+                android:padding="4dp"
+                android:background="#80000000"
+                android:src="@drawable/ic_star_empty"
+                android:contentDescription="收藏"
+                android:clickable="true"
+                android:focusable="true"
+                app:layout_constraintBottom_toBottomOf="@id/comic_cover"
+                app:layout_constraintEnd_toEndOf="@id/comic_cover" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+</androidx.cardview.widget.CardView>

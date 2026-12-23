@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 玻璃弹框列表项·紧凑版：给「目录 / 页码」这类几十上百项的长列表用。
+     与 dialog_glass_list_item 唯一的差别是上下内边距 14dp -> 6dp：
+     行高从约 48dp 降到约 34dp，而弹框的高度上限不变（ListView 限高 / 目录列表定高），
+     于是同一屏能多显示约三分之一的条目。
+     ★两个布局的 id（item_radio / item_text）完全一致，调用方可直接互换，
+       GlassDialogs.buildList 也是靠这个把「常规行 / 紧凑行」收敛成同一个方法。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <RadioButton
+        android:id="@+id/item_radio"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="8dp"
+        android:buttonTint="@color/dialog_btn_blue"
+        android:clickable="false"
+        android:focusable="false"
+        android:minWidth="0dp"
+        android:minHeight="0dp" />
+
+    <TextView
+        android:id="@+id/item_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:textSize="15sp" />
+</LinearLayout>

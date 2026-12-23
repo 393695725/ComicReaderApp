@@ -1,0 +1,301 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  分组弹窗页（书架 -> 分组 -> 单本漫画 的中间层），由 activity_main.xml <include> 进来，
+  覆盖在书架之上（声明在 activity_main 的最后一个子 View，z 序最高），不是独立 Activity。
+
+  样式与「电子书分组浮层」（ebook_group_overlay_panel.xml）完全一致：面板 match_parent 撑满浮层
+  （浮层顶 = 应用顶部蓝色工具栏的**下沿**，工具栏保持可见），列表区用 weight=1 撑满「顶栏 + 搜索行」
+  之外的剩余高度，列表内部滚动。
+  ★不要再按「刚好完整显示 N 行漫画」算死高度：列表视图的行高只有宫格卡片的零头，按行数算出来的
+  面板在列表下明显矮一截（用户反馈「漫画视图是列表时，分组弹窗高度太小」）。高度改由 XML 决定后，
+  小/中/大宫格与列表视图打开分组时面板一样高，也和电子书分组一模一样。
+  面板之外露出书架并压暗（API31+ 还会做真模糊，见 MainActivity.applyBackgroundBlur），点遮罩即退回书架。
+
+  能力与约束：
+    - 只有纵向 RecyclerView，没有 ViewPager2，所以不会左右滑动切换，只上下滚动；
+    - 顶栏显示分组名（点标题或「重命名」按钮均可改名），可退回书架（返回 / 关闭 / 系统返回）；
+    - 顶栏「收藏」星标：分组与单本漫画一样可收藏（这是唯一的分组收藏入口，卡片上也有一个）；
+    - 搜索框：按书名过滤分组内漫画；
+    - ★分组内不提供「添加漫画」入口（往分组加漫画请回书架：把漫画拖到该分组卡片上）；
+    - 组内漫画长按：进入多选（与书架一致），底部浮现「全选 / 移出分组 / 删除 / 取消」四按钮
+      （「移出分组」= 漫画仍留在原书架、只是变成书架上的单本，点它会先弹确认框）；
+    - 组内不提供「创建分组」入口，即分组只有一层（不能二次分组）。
+
+  面板背景色与文字色由 MainActivity 按昼夜 / 自定义漫画区配色设置（顶栏内容为白字，无需切换）。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+             xmlns:app="http://schemas.android.com/apk/res-auto"
+             android:layout_width="match_parent"
+             android:layout_height="match_parent"
+             android:visibility="gone">
+
+    <!-- 背景遮罩：压暗露出来的书架（真机上还会由代码对书架做模糊）；点击即关闭分组回到书架 -->
+    <View
+            android:id="@+id/group_overlay_scrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#66000000"
+            android:clickable="true"
+            android:focusable="true" />
+
+    <!-- 面板：跟随浮层（match_parent），从底部升起，顶边 = 浮层顶边 = 应用顶部蓝色工具栏的**下沿**
+         （见 activity_main.xml 里 @id/group_overlay 的 top 约束；工具栏保持可见，不被面板盖住）。
+         高度由 XML 决定（顶栏 + 搜索行 + 列表区各占其位，列表区 weight=1 撑满剩余高度），
+         代码不再改它的 LayoutParams。背景与上圆角由 MainActivity 按昼夜/自定义底色设置。 -->
+    <LinearLayout
+            android:id="@+id/group_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="bottom"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical">
+
+        <!-- 顶部栏：用横向 LinearLayout（标题 weight=1 自动占满剩余宽度）。
+             不用 RelativeLayout：那里 0dp 宽度不会按两侧锚点收缩，标题会被量成 0 宽而看不见。
+             顶栏背景由 MainActivity 设为「上圆角的主题色」，即面板的标题栏。 -->
+        <LinearLayout
+                android:id="@+id/group_top_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
+
+            <ImageButton
+                    android:id="@+id/group_back_button"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="返回书架"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_back"
+                    app:tint="@color/white" />
+
+            <!-- 标题区：第一行分组名（点击即可改名），第二行漫画数量 -->
+            <LinearLayout
+                    android:id="@+id/group_title_area"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:paddingStart="4dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="4dp">
+
+                <TextView
+                        android:id="@+id/group_name_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="分组"
+                        android:textColor="@color/white"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                <TextView
+                        android:id="@+id/group_count_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 右侧操作按钮组：用容器包住，标题始终锚定该容器。
+                 只显示 收藏 / 重命名（标题本身也可点击改名）。 -->
+            <LinearLayout
+                    android:id="@+id/group_top_actions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                <ImageButton
+                        android:id="@+id/group_favorite_button"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="收藏分组"
+                        android:scaleType="centerInside"
+                        app:srcCompat="@drawable/ic_star_empty"
+                        app:tint="@color/white" />
+
+                <!-- 重命名：图标按钮（文字标题已可点击改名，这里只做显式入口，省出标题宽度） -->
+                <ImageButton
+                        android:id="@+id/group_rename_button"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="2dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="重命名分组"
+                        android:scaleType="centerInside"
+                        app:srcCompat="@drawable/ic_sheet_edit"
+                        app:tint="@color/white" />
+
+                <ImageButton
+                        android:id="@+id/group_close_button"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="2dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="关闭"
+                        android:scaleType="centerInside"
+                        app:srcCompat="@drawable/ic_close"
+                        app:tint="@color/white" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 搜索行：过滤分组内的漫画（分组名不参与过滤）。
+             底色由 MainActivity 按昼夜/自定义配色设置（XML 里不能用固定的白底输入框）。 -->
+        <LinearLayout
+                android:id="@+id/group_search_row"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="4dp">
+
+            <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="搜索"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/textSecondary" />
+
+            <EditText
+                    android:id="@+id/group_search_edit"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:hint="搜索分组内漫画"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:singleLine="true"
+                    android:textColorHint="@color/textSecondary"
+                    android:textSize="14sp" />
+
+            <ImageButton
+                    android:id="@+id/group_search_clear"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="清空搜索"
+                    android:scaleType="centerInside"
+                    android:visibility="gone"
+                    app:srcCompat="@drawable/ic_close"
+                    app:tint="@color/textSecondary" />
+        </LinearLayout>
+
+        <!-- 分组内漫画：仅纵向滚动 -->
+        <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/group_recycler_view"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+            <TextView
+                    android:id="@+id/group_empty_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:text="分组内暂无漫画"
+                    android:textColor="@color/textSecondary"
+                    android:textSize="16sp"
+                    android:visibility="gone" />
+
+            <!-- 垂直滚动条（与书架右侧那条同一套外观与交互）：由 utils/OverlayScrollbar 驱动，
+                 浮在列表区之上 —— 用户拖动组内列表时浮现，滚停 3 秒后自动隐藏。 -->
+            <include layout="@layout/overlay_scrollbar" />
+        </FrameLayout>
+
+        <!-- 分组内多选操作栏（长按组内任一条目进入）：与书架底栏**同一套按钮**
+             （圆角实底 batch_button_bg + 白字、40dp 高、等宽、左右各 4dp 间距）。
+             默认隐藏，由 MainActivity 在进入 / 退出组内多选时切换可见性。
+             ★第二枚按钮 = 「移出分组」（分组只有一层，没有别的去处）：点它先弹确认框，确认后才移出。 -->
+        <LinearLayout
+                android:id="@+id/group_batch_bar"
+                android:layout_width="match_parent"
+                android:layout_height="?attr/actionBarSize"
+                android:background="@color/colorPrimary"
+                android:elevation="4dp"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+            <Button
+                    android:id="@+id/group_sel_all"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:layout_marginHorizontal="4dp"
+                    android:background="@drawable/batch_button_bg"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="全选"
+                    android:textColor="@color/white"
+                    android:textSize="14sp" />
+
+            <Button
+                    android:id="@+id/group_sel_move"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:layout_marginHorizontal="4dp"
+                    android:background="@drawable/batch_button_bg"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="移出分组"
+                    android:textColor="@color/white"
+                    android:textSize="14sp" />
+
+            <Button
+                    android:id="@+id/group_sel_delete"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:layout_marginHorizontal="4dp"
+                    android:background="@drawable/batch_button_bg"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="删除"
+                    android:textColor="@color/white"
+                    android:textSize="14sp" />
+
+            <Button
+                    android:id="@+id/group_sel_cancel"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:layout_marginHorizontal="4dp"
+                    android:background="@drawable/batch_button_bg"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="取消"
+                    android:textColor="@color/white"
+                    android:textSize="14sp" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>

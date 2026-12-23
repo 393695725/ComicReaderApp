@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  书架条「可向左滑」提示箭头。
+  ★自带半透明黑圆底 + 白色箭头：书架区底色昼夜会变（白天白底 / 夜间黑底），也可能被用户自定义成任意色，
+    半透明黑圆在浅底上成灰圆、白箭头压得住；在深底上圆底融进背景、白箭头依然可见 —— 一份 drawable 两侧通用，
+    不需要在代码里按昼夜换 tint。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 圆底 -->
+    <path
+        android:fillColor="#66000000"
+        android:pathData="M12,12m-11,0a11,11 0 1,0 22,0a11,11 0 1,0 -22,0" />
+
+    <!-- 左箭头（Material chevron_left） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z" />
+</vector>

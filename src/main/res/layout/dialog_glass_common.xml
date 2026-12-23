@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通用玻璃弹框外壳：统一复用 promptAdjacentChapter 的观感（玻璃背景 + 蓝/灰圆角按钮）。
+     所有居中弹框都通过 GlassDialogs 套用此布局，便于统一修改样式。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/glass_root"
+    android:layout_width="320dp"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/glass_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:gravity="center"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- 正文容器：调用方按需塞入 TextView / ListView / EditText / 自定义布局 -->
+    <FrameLayout
+        android:id="@+id/glass_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <!-- 可选选项区（复选框 / 互斥单选等）：置于正文与按钮栏之间，默认隐藏 -->
+    <FrameLayout
+        android:id="@+id/glass_choice_slot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:visibility="gone">
+
+        <CheckBox
+            android:id="@+id/glass_checkbox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:buttonTint="@color/dialog_btn_blue"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 中性按钮（危险类操作，如"同时清除漫画"）：可选，置于正文与按钮栏之间 -->
+    <Button
+        android:id="@+id/glass_neutral"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="12dp"
+        android:background="@android:color/transparent"
+        android:gravity="center"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <!-- 主按钮栏：确认(蓝) + 取消(灰)，按需显示 -->
+    <LinearLayout
+        android:id="@+id/glass_button_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        android:weightSum="2">
+
+        <Button
+            android:id="@+id/glass_confirm"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="14dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_confirm"
+            android:gravity="center"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/glass_cancel"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="14dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_cancel"
+            android:gravity="center"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  封面占位图（漫画 / 分组缩略图通用）。
+
+  为什么不用 ic_launcher_background 当占位：那是启动图标，深灰底 + 一块 #FF4081 的粉红方块，
+  在缩略图尺寸下 centerCrop 之后几乎整块都是粉红 —— 图片没就绪的那一瞬间，用户看到的就是
+  「缩略图变红一下」（退出分组回书架、重开分组时尤其明显）。这里换成中性半透明灰，
+  与卡片底色叠加后深浅主题都不刺眼，短暂出现也几乎无感。
+
+  用 vector 而不是 shape：shape 没有固有尺寸，配合 ImageView 的 centerCrop 表现不稳定；
+  vector 给 108×108 的固有尺寸，任何 scaleType 下都能正常铺满。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#33808080"
+        android:pathData="M0,0h108v108H0z" />
+</vector>

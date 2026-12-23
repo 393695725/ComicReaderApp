@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  面板里的「垂直滚动条」：与书架右侧那条（activity_main.xml 的 @id/scrollbar_container）**同一套外观与交互** ——
+  顶部上箭头（跳首条）＋ 轨道（可拖动的滑杆）＋ 底部下箭头（跳末条）＋ 左右切换按钮，
+  列表滚动停止 3 秒后自动隐藏（拖动中立即浮现）。
+
+  被 group_overlay_panel.xml（漫画分组浮层）与 ebook_group_overlay_panel.xml（电子书分组浮层）用 <include>
+  复用，各自 include 一次，所以这里的一套 id 在「所在面板」内部查找即可，不与书架那条冲突。
+
+  ★几何：挂在面板的**列表区 FrameLayout** 里（layout_gravity 贴左/贴右 + 垂直居中），
+  高度由 utils/OverlayScrollbar 按列表区的 80% 现算（与书架「占漫画区 80% 并居中」同口径）；
+  根节点的 layout_gravity 只是初始值，代码 applySide() 会按左右偏好重设，所以写错也不会跑偏。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlay_scrollbar_container"
+    android:layout_width="30dp"
+    android:layout_height="match_parent"
+    android:layout_gravity="end|center_vertical"
+    android:layout_marginStart="8dp"
+    android:layout_marginEnd="8dp"
+    android:background="@android:color/transparent"
+    android:clickable="true"
+    android:focusable="true"
+    android:orientation="vertical"
+    android:padding="4dp"
+    android:visibility="invisible">
+
+    <!-- 顶部上箭头按钮：跳到第一条 -->
+    <Button
+        android:id="@+id/overlay_scrollbar_up"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/pointer_up_white"
+        android:text=""
+        android:scaleType="fitXY"
+        android:clickable="true"
+        android:focusable="true" />
+
+    <!-- 滚动条容器（轨道） -->
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/scrollbar_track"
+        android:padding="2dp"
+        android:clickable="true"
+        android:focusable="true">
+
+        <!-- 滚动位置标记 -->
+        <View
+            android:id="@+id/overlay_scrollbar_thumb"
+            android:layout_width="8dp"
+            android:layout_height="32dp"
+            android:layout_centerHorizontal="true"
+            android:background="@drawable/scrollbar_thumb"
+            android:clickable="false"
+            android:focusable="false"
+            android:translationY="0dp" />
+
+        <!-- 用于触摸检测的透明覆盖层（充满整个轨道区域） -->
+        <View
+            android:id="@+id/overlay_scrollbar_touch"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true" />
+    </RelativeLayout>
+
+    <!-- 底部下箭头按钮：跳到最后一条 -->
+    <Button
+        android:id="@+id/overlay_scrollbar_down"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/pointer_down_white"
+        android:text=""
+        android:scaleType="fitXY"
+        android:clickable="true"
+        android:focusable="true" />
+
+    <!-- 切换滚动条左右位置按钮（圆形，环绕图标） -->
+    <ImageButton
+        android:id="@+id/overlay_scrollbar_swap"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/swap_button_bg"
+        android:contentDescription="切换滚动条位置"
+        android:padding="8dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_swap_around"
+        android:clickable="true"
+        android:focusable="true" />
+</LinearLayout>

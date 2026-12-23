@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+            android:id="@+id/action_toggle_dark"
+            android:title="日间 / 夜间模式"
+            android:icon="@drawable/ic_night"
+            android:orderInCategory="50" />
+
+    <item
+            android:id="@+id/action_blur_effect"
+            android:title="开启模糊效果"
+            android:icon="@drawable/ic_blur"
+            android:orderInCategory="55" />
+
+    <item
+            android:id="@+id/action_toggle_read_progress"
+            android:title="阅读进度"
+            android:icon="@drawable/ic_image"
+            android:orderInCategory="56" />
+
+    <item
+            android:id="@+id/action_sort"
+            android:title="漫画排序"
+            android:icon="@android:drawable/ic_menu_sort_by_size"
+            android:orderInCategory="100" />
+
+    <item
+            android:id="@+id/action_sort_bookshelf"
+            android:title="书架排序"
+            android:icon="@android:drawable/ic_menu_sort_by_size"
+            android:orderInCategory="110" />
+
+    <item
+            android:id="@+id/action_bookshelf_style"
+            android:title="主题"
+            android:icon="@drawable/ic_bookshelves"
+            android:orderInCategory="120" />
+
+    <item
+            android:id="@+id/action_grid_size"
+            android:title="视图大小"
+            android:icon="@android:drawable/ic_menu_gallery"
+            android:orderInCategory="125" />
+
+    <item
+            android:id="@+id/action_bg_color"
+            android:title="主题颜色"
+            android:icon="@drawable/ic_color_palette"
+            android:orderInCategory="130" />
+
+    <item
+            android:id="@+id/action_about"
+            android:title="关于"
+            android:icon="@android:drawable/ic_menu_info_details"
+            android:orderInCategory="200" />
+
+    <item
+            android:id="@+id/action_import_data"
+            android:title="导入数据"
+            android:icon="@drawable/ic_import_bookshelf"
+            android:orderInCategory="205" />
+
+    <item
+            android:id="@+id/action_export_data"
+            android:title="导出数据"
+            android:icon="@drawable/ic_export"
+            android:orderInCategory="206" />
+
+    <item
+            android:id="@+id/action_clear_data"
+            android:title="清除数据"
+            android:icon="@drawable/ic_clear_data"
+            android:orderInCategory="210" />
+
+    <item
+            android:id="@+id/action_pdf_tools"
+            android:title="PDF 工具"
+            android:icon="@drawable/ic_pdf_tools"
+            android:orderInCategory="220" />
+</menu>

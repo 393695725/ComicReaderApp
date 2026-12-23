@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  电子书列表模式（视图大小=列表）的单项布局，观感对齐文件浏览器 file_item.xml：
+  左侧书形缩略图（进度标签在它左上角、收藏星标在它右下角）+ 三行文字（书名 / 大小·章节 / 格式·时间）。
+  注意：所有 id 必须与 ebook_item_book.xml 保持一致，使适配器 onBindViewHolder 的绑定逻辑可原样复用。
+  ★根布局**故意不写 android:background**：原先写死的 @color/cardBackground 是 #1E1E1E 深色，
+    而底色本应由适配器按昼夜设（白天 file_item_bg_light / 夜间 cardBackground）——
+    那层写死的深色只要在 bind 之前（或任何未覆盖的时刻）露出来，就是「白天模式下列表整片发黑」。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:foreground="?attr/selectableItemBackground"
+              android:gravity="center_vertical"
+              android:orientation="horizontal"
+              android:paddingStart="12dp"
+              android:paddingTop="8dp"
+              android:paddingEnd="12dp"
+              android:paddingBottom="8dp">
+
+    <!-- 书形封面（小尺寸，渐变书脊由适配器按书名动态绘制） -->
+    <FrameLayout
+            android:id="@+id/ebook_cover"
+            android:layout_width="56dp"
+            android:layout_height="56dp">
+
+        <View
+                android:id="@+id/ebook_cover_spine"
+                android:layout_width="14dp"
+                android:layout_height="match_parent"
+                android:background="#33000000" />
+
+        <View
+                android:id="@+id/ebook_cover_pageline"
+                android:layout_width="2dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="14dp"
+                android:background="#22FFFFFF" />
+
+        <!-- 左下角：阅读进度（与宫格统一放在左下角，小封面用紧凑尺寸；右上让给书脊、右下是收藏星标） -->
+        <TextView
+                android:id="@+id/ebook_item_progress"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="2dp"
+                android:background="@color/colorAccent"
+                android:fontFamily="sans-serif-medium"
+                android:paddingStart="3dp"
+                android:paddingEnd="3dp"
+                android:text="0%"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+        <!-- 右下角：收藏星标（与宫格/分组卡片同一套语义） -->
+        <ImageView
+                android:id="@+id/favorite_button"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="2dp"
+                android:background="#80000000"
+                android:clickable="true"
+                android:contentDescription="收藏"
+                android:focusable="true"
+                android:padding="2dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_star_empty" />
+    </FrameLayout>
+
+    <!-- 文字区：两行（书名 / 格式·已读进度·共几章），整体垂直居中于缩略图 -->
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+        <TextView
+                android:id="@+id/ebook_cover_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/textPrimary"
+                android:textSize="16sp" />
+
+        <TextView
+                android:id="@+id/ebook_item_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/textSecondary"
+                android:textSize="12sp" />
+
+    </LinearLayout>
+
+    <!-- 多选选中标记（默认隐藏） -->
+    <TextView
+            android:id="@+id/ebook_item_check"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:layout_margin="4dp"
+            android:background="@drawable/ebook_check_bg"
+            android:gravity="center"
+            android:text="✓"
+            android:textColor="@color/white"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+</LinearLayout>

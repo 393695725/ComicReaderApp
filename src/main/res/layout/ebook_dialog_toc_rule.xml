@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/ebook_toc_rule_desc"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingMultiplier="1.2"
+        android:text="@string/ebook_toc_rule_desc"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/ebook_toc_rule_scan_btn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/ebook_btn_flat"
+        android:gravity="center"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:text="@string/ebook_toc_rule_scan"
+        android:textSize="13sp" />
+
+    <EditText
+        android:id="@+id/ebook_toc_rule_input"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="top|start"
+        android:hint="@string/ebook_toc_rule_input_hint"
+        android:inputType="textMultiLine|textNoSuggestions"
+        android:minLines="4"
+        android:scrollbars="vertical"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/ebook_toc_rule_exclude_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:lineSpacingMultiplier="1.2"
+        android:text="@string/ebook_toc_rule_exclude_label"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/ebook_toc_rule_exclude_btn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/ebook_btn_flat"
+        android:gravity="center"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:text="@string/ebook_toc_rule_exclude_btn"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/ebook_toc_rule_exclude_stat"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/ebook_toc_rule_preview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:lineSpacingMultiplier="1.2"
+        android:maxHeight="170dp"
+        android:scrollbars="vertical"
+        android:text="@string/ebook_toc_rule_preview_hint"
+        android:textSize="12sp" />
+</LinearLayout>

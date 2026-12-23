@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 圆圈叉：听书浮窗右侧的「结束听书」。
+         圆用上下两段半圆弧拼（vector 没有 circle 元素，用两段 0~180° 弧最稳，
+         不留「差一点点闭合」的缺口）；叉用两条线段，round 线帽让交点不扎手。
+         颜色统一写白，实际染色由代码 setColorFilter（随阅读日夜主题）。 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3.2,12 a8.8,8.8 0 0,1 17.6,0 a8.8,8.8 0 0,1 -17.6,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8.6,8.6 L15.4,15.4 M15.4,8.6 L8.6,15.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+</vector>

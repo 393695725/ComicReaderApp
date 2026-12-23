@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- 半透明白色玻璃（日间）：让背后的漫画页透出来，文字用深色，与书架列表风格一致 -->
+    <gradient
+        android:angle="270"
+        android:startColor="#E6FFFFFF"
+        android:endColor="#CCFFFFFF" />
+    <stroke
+        android:width="1dp"
+        android:color="#33000000" />
+    <corners android:radius="22dp" />
+</shape>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  电子书「批量导入中」底部胶囊的底色：半透明深底 + 大圆角。
+  刻意不跟随昼夜：它浮动在书架内容之上，深底白字在日间/夜间两种背景下都清晰（与漫画侧进度角标同一思路）。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+       android:shape="rectangle">
+    <solid android:color="#E6101010" />
+    <corners android:radius="22dp" />
+</shape>

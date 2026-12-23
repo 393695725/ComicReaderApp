@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 手机外框 -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFF" />
+            <corners android:radius="6dp" />
+            <stroke android:width="1dp" android:color="#D0D0D0" />
+        </shape>
+    </item>
+    <!-- 顶部工具栏 -->
+    <item android:top="3dp" android:left="3dp" android:right="3dp" android:bottom="41dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#3C3489" />
+            <corners android:radius="3dp" />
+        </shape>
+    </item>
+    <!-- 书架虚线框 左 -->
+    <item android:top="15dp" android:left="4dp" android:right="30dp" android:bottom="30dp">
+        <shape android:shape="rectangle">
+            <stroke android:width="1dp" android:color="#888888" android:dashWidth="2dp" android:dashGap="2dp" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+    <!-- 书架虚线框 右 -->
+    <item android:top="15dp" android:left="30dp" android:right="4dp" android:bottom="30dp">
+        <shape android:shape="rectangle">
+            <stroke android:width="1dp" android:color="#888888" android:dashWidth="2dp" android:dashGap="2dp" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+    <!-- 漫画卡片 左 -->
+    <item android:top="33dp" android:left="4dp" android:right="30dp" android:bottom="4dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#ECECEC" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+    <!-- 漫画卡片 右 -->
+    <item android:top="33dp" android:left="30dp" android:right="4dp" android:bottom="4dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#ECECEC" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- 顶部行：搜索框（输入名称） + 气泡。气泡平时 gone，拖动滑块/滚动列表时显示「第几/共几」，
+         放在搜索框右侧，彻底离开章节列表区，不再遮挡目录主体 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <EditText
+            android:id="@+id/ebook_dialog_filter"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/ebook_search_book_hint"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/ebook_toc_bubble"
+            android:layout_width="120dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/ebook_bubble_bg"
+            android:gravity="center"
+            android:singleLine="true"
+            android:ellipsize="none"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 主体行：左侧章节列表 + 右侧纯滚动条（容器缩回 40dp，气泡已移走） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <ListView
+                android:id="@+id/ebook_dialog_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/ebook_toc_scroll_container"
+            android:layout_width="28dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp">
+
+            <com.comicreader.activities.ebook.EbookTocScrollbar
+                android:id="@+id/ebook_toc_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 底部工具行：自定义目录规则入口 + 当前规则状态（文字色由代码按昼夜设置） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/ebook_toc_rule_btn"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/ebook_btn_flat"
+            android:gravity="center"
+            android:paddingTop="7dp"
+            android:paddingBottom="7dp"
+            android:text="@string/ebook_toc_rule_btn"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/ebook_toc_rule_state"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:textSize="11sp" />
+    </LinearLayout>
+</LinearLayout>

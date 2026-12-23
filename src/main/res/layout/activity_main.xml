@@ -1,0 +1,909 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                                                   xmlns:app="http://schemas.android.com/apk/res-auto"
+                                                   xmlns:tools="http://schemas.android.com/tools"
+                                                   android:id="@+id/container"
+                                                   android:layout_width="match_parent"
+                                                   android:layout_height="match_parent"
+                                                   android:background="@color/background"
+                                                   tools:context=".activities.MainActivity">
+
+    <!-- 主工具栏 -->
+    <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/colorPrimary"
+            android:elevation="4dp"
+            app:contentInsetLeft="0dp"
+            app:contentInsetStart="0dp"
+            app:layout_constraintTop_toTopOf="parent">
+
+        <!-- 顶部内容：左侧下拉标题 + 右侧可横向滚动的操作按钮组（窄屏放不下时左右拖动，避免按钮被裁掉）。
+
+             ★ 这一整块必须能被整体隐藏（android:id="@+id/toolbar_content"）：
+             Toolbar 量算子 View 时是「按声明顺序累计已用宽度」的，第一个 match_parent 的子 View 会吃满
+             整个宽度，排在它后面的 match_parent 子 View 就只剩 0 宽（量出来直接不可见，不报错）。
+             内联搜索行 search_container 正是后面那个 match_parent —— 所以展开搜索时，除了 title_dropdown /
+             toolbar_actions，还必须把整个 toolbar_content 置 GONE（见 MainActivity.openSearch()），
+             否则「搜索漫画」顶部会出现：标题和按钮都没了、搜索框也不显示的空工具栏。 -->
+        <LinearLayout
+                android:id="@+id/toolbar_content"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+            <!-- 左上角常驻：浏览模式切换（漫画 / 电子书共用；黄色图标 = 当前页处于浏览模式） -->
+            <ImageButton
+                    android:id="@+id/browse_mode_button"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="浏览模式"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_folder"
+                    app:tint="@color/white" />
+
+            <!-- 左上角：可下拉切换 漫画 / 电子书 -->
+            <LinearLayout
+                    android:id="@+id/title_dropdown"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackgroundBorderless">
+
+                <TextView
+                        android:id="@+id/title_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/comic_tab"
+                        android:textColor="@color/white"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginStart="2dp"
+                        android:src="@drawable/ic_arrow_drop_down"
+                        android:tint="@color/white"
+                        android:scaleType="centerInside" />
+            </LinearLayout>
+
+            <!-- 右侧操作按钮组：书架操作 + 所有书架 + 搜索 + 我的收藏 + 设置；
+                 窄屏超出时横向滑动（参考阅读页预览弹窗顶部按钮行：HorizontalScrollView + 占满标题右侧剩余宽度）。
+                 背景设成与标题栏同色，否则 requiresFadingEdge 的提示渐变不可见。
+
+                 ★ 对齐：按钮行**靠右**（layout_gravity="end"）—— 内容比视口窄时贴着屏幕右边缘，
+                 与左边的下拉标题拉开距离；一旦内容比视口宽，HorizontalScrollView 会自己
+                 「强制左对齐」（android/widget/HorizontalScrollView.java 的 onLayout：
+                 forceLeftGravity = childWidth &gt; available，再交给 FrameLayout.layoutChildren
+                 走 case Gravity.RIGHT 的 if (!forceLeftGravity) 分支），所以靠右不会让最左边
+                 几个按钮被裁掉、也不会滚不回来 —— 不需要额外代码兜这个情况。 -->
+            <!-- 包裹层：HorizontalScrollView 占满 + 右端滑动提示箭头（可滚且未到末尾时显示） -->
+            <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_gravity="center_vertical">
+
+                <HorizontalScrollView
+                        android:id="@+id/toolbar_actions"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@color/colorPrimary"
+                        android:fadingEdgeLength="16dp"
+                        android:fillViewport="false"
+                        android:overScrollMode="never"
+                        android:requiresFadingEdge="horizontal"
+                        android:scrollbars="none">
+
+                <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="end"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="4dp">
+
+                    <ImageButton
+                            android:id="@+id/bookshelf_action_button"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="书架操作"
+                            android:scaleType="centerInside"
+                            app:srcCompat="@drawable/ic_bookshelf_edit"
+                            app:tint="@color/white" />
+
+                    <ImageButton
+                            android:id="@+id/all_bookshelves_button"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="所有书架"
+                            android:scaleType="centerInside"
+                            app:srcCompat="@drawable/ic_bookshelves"
+                            app:tint="@color/white" />
+
+                    <ImageButton
+                            android:id="@+id/search_button"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="搜索漫画"
+                            android:scaleType="centerInside"
+                            app:srcCompat="@drawable/ic_search"
+                            app:tint="@color/white" />
+
+                    <ImageButton
+                            android:id="@+id/favorites_button"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="我的收藏"
+                            android:scaleType="centerInside"
+                            app:srcCompat="@drawable/ic_star"
+                            app:tint="@color/white" />
+
+                    <ImageButton
+                            android:id="@+id/settings_button"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="设置"
+                            android:scaleType="centerInside"
+                            app:srcCompat="@drawable/ic_settings"
+                            app:tint="@color/white" />
+                </LinearLayout>
+            </HorizontalScrollView>
+
+            <!-- 滑动提示：向左箭头，仅在内容可横向滚动且未停在最左端时显示；不拦截触摸（点击穿透到下方按钮） -->
+            <ImageView
+                    android:id="@+id/toolbar_scroll_hint_left"
+                    android:layout_width="22dp"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="start|center_vertical"
+                    android:background="@color/colorPrimary"
+                    android:clickable="false"
+                    android:contentDescription="可向左滑动"
+                    android:focusable="false"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="2dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ebook_ic_chapter_prev"
+                    android:tint="@color/white"
+                    android:visibility="gone" />
+
+            <!-- 滑动提示：向右箭头，仅在内容可横向滚动且未到末尾时显示；不拦截触摸（点击穿透到下方按钮） -->
+            <ImageView
+                    android:id="@+id/toolbar_scroll_hint"
+                    android:layout_width="22dp"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end|center_vertical"
+                    android:background="@color/colorPrimary"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:contentDescription="可向右滑动"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ebook_ic_chapter_next"
+                    android:tint="@color/white"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- 内联搜索框（默认隐藏，点击搜索图标 / 菜单「搜索漫画」展开）。
+             ★ 它与上面的 toolbar_content 是 Toolbar 的两个并列子 View：展开时 toolbar_content 必须整体
+             置 GONE（见 toolbar_content 上的说明），此时它是 Toolbar 里唯一可见的子 View，才能量到
+             满宽。否则会被第一个 match_parent 子 View 挤成 0 宽 → 范围下拉和输入框都看不见。
+             行内三个控件：范围下拉（当前书架 / 所有书架）+ 输入框（weight=1）+ 关闭。 -->
+        <LinearLayout
+                android:id="@+id/search_container"
+                android:layout_width="match_parent"
+                android:layout_height="?attr/actionBarSize"
+                android:layout_gravity="end"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:visibility="gone">
+
+            <TextView
+                    android:id="@+id/search_scope_button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:drawableEnd="@drawable/ic_arrow_drop_down"
+                    android:drawableTint="@color/white"
+                    android:gravity="center_vertical"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="2dp"
+                    android:text="当前书架"
+                    android:textColor="@color/white"
+                    android:textSize="14sp" />
+
+            <EditText
+                    android:id="@+id/search_edit_text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:hint="搜索漫画"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:singleLine="true"
+                    android:textColor="@color/white"
+                    android:textColorHint="@color/textSecondary"
+                    android:textSize="16sp" />
+
+            <ImageButton
+                    android:id="@+id/search_close_button"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="关闭搜索"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_close"
+                    app:tint="@color/white" />
+        </LinearLayout>
+
+    </androidx.appcompat.widget.Toolbar>
+
+    <!-- 漫画 / 电子书 切换已改为左上角标题下拉（见 title_dropdown），此 TabLayout 已移除 -->
+
+    <!-- 批量操作标题栏（顶部，覆盖主工具栏）：漫画多选显示「已选择 N 项」，
+         电子书多选显示「已选 N 本」，两者共用这一枚。
+         ★clickable/focusable：它是「覆盖」用法（主工具栏保持可见、被它盖住），必须自己消费
+         触摸，否则点击会穿透到下层被盖住的主工具栏按钮（电子书多选时最明显：点标题栏会误触搜索）。 -->
+    <androidx.appcompat.widget.Toolbar
+            android:id="@+id/batch_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/colorPrimary"
+            android:clickable="true"
+            android:elevation="8dp"
+            android:focusable="true"
+            android:visibility="gone"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent"
+            app:title="选择项目"
+            app:titleTextColor="@color/white"/>
+
+    <!-- 书架RecyclerView -->
+    <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/bookshelf_recycler_view"
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:paddingLeft="8dp"
+            android:paddingTop="0dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="0dp"
+            android:orientation="horizontal"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/toolbar"
+            app:layout_constraintBottom_toTopOf="@id/bookshelf_scrollbar_container"
+            tools:listitem="@layout/bookshelf_item" />
+
+    <!-- 书架条左右滚动提示箭头：★仅当书架条内容超出屏宽（书架放不下、可左右滑）时由代码置为可见，
+         点击滚动约一屏。必须声明在 bookshelf_recycler_view 之后，才能画在书架卡片之上；
+         上下两端约束到书架条本身，三种书架样式（原生 / 卡片墙 / 底部胶囊）的高度与位置变化自动跟随。 -->
+    <ImageButton
+            android:id="@+id/bookshelf_arrow_left"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="向左滚动书架"
+            android:scaleType="centerInside"
+            android:visibility="gone"
+            app:layout_constraintStart_toStartOf="@id/bookshelf_recycler_view"
+            app:layout_constraintTop_toTopOf="@id/bookshelf_recycler_view"
+            app:layout_constraintBottom_toBottomOf="@id/bookshelf_recycler_view"
+            app:srcCompat="@drawable/ic_shelf_arrow_left"
+            tools:visibility="visible" />
+
+    <ImageButton
+            android:id="@+id/bookshelf_arrow_right"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="向右滚动书架"
+            android:scaleType="centerInside"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="@id/bookshelf_recycler_view"
+            app:layout_constraintTop_toTopOf="@id/bookshelf_recycler_view"
+            app:layout_constraintBottom_toBottomOf="@id/bookshelf_recycler_view"
+            app:srcCompat="@drawable/ic_shelf_arrow_right"
+            tools:visibility="visible" />
+
+    <!-- 书架水平滚动条容器 -->
+    <LinearLayout
+            android:id="@+id/bookshelf_scrollbar_container"
+            android:layout_width="0dp"
+            android:layout_height="15dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:clickable="true"
+            android:focusable="true"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            app:layout_constraintTop_toBottomOf="@id/bookshelf_recycler_view"
+            app:layout_constraintBottom_toTopOf="@id/comic_view_pager"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent"
+            app:layout_constraintHorizontal_bias="0.5"
+            app:layout_constraintWidth_percent="0.8">
+
+        <!-- 左箭头按钮 -->
+        <Button
+                android:id="@+id/bookshelf_scrollbar_left"
+                android:layout_width="40dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/pointer_left"
+                android:padding="0dp"
+                android:layout_marginRight="2dp" />
+
+        <!-- 滚动条轨道 -->
+        <FrameLayout
+                android:id="@+id/bookshelf_scrollbar_track"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/scrollbar_track"
+                android:padding="2dp"
+                android:clickable="true"
+                android:focusable="true">
+
+            <!-- 滑块 -->
+            <View
+                    android:id="@+id/bookshelf_scrollbar_thumb"
+                    android:layout_width="32dp"
+                    android:layout_height="8dp"
+                    android:background="@drawable/scrollbar_thumb"
+                    android:layout_gravity="center_vertical"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:translationX="0dp" />
+
+            <!-- 用于触摸检测的透明覆盖层 -->
+            <View
+                    android:id="@+id/bookshelf_scrollbar_touch"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@android:color/transparent"
+                    android:clickable="true"
+                    android:focusable="true" />
+        </FrameLayout>
+
+        <!-- 右箭头按钮 -->
+        <Button
+                android:id="@+id/bookshelf_scrollbar_right"
+                android:layout_width="40dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/pointer_right"
+                android:padding="0dp"
+                android:layout_marginLeft="2dp" />
+    </LinearLayout>
+
+    <!-- 漫画 ViewPager2（每页一个书架，左右滑动翻页） -->
+    <androidx.viewpager2.widget.ViewPager2
+            android:id="@+id/comic_view_pager"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/bookshelf_scrollbar_container"
+            app:layout_constraintBottom_toBottomOf="parent" />
+
+    <!-- 书架区 / 漫画区分隔线（仅卡片墙、胶囊样式显示，由代码控制显隐与方位） -->
+    <View
+            android:id="@+id/bookshelf_divider"
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:background="@color/dividerColor"
+            android:visibility="gone"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent" />
+
+    <!-- 批量操作按钮栏（底部）：全选 / 移动 / 删除 / 取消。
+         原先还有一枚「分组」按钮（点开是「新建合并分组 / 加入已有分组」的弹窗页），已整体移除 ——
+         分组的建立与改动一律走拖拽（漫画→漫画 新建、漫画→分组 移入、分组→分组 合并）。 -->
+    <LinearLayout
+            android:id="@+id/batch_buttons_layout"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@color/colorPrimary"
+            android:elevation="4dp"
+            android:visibility="gone"
+            android:orientation="horizontal"
+            android:gravity="center"
+            app:layout_constraintBottom_toBottomOf="parent">
+
+        <Button
+                android:id="@+id/select_all_button"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/batch_button_bg"
+                android:text="全选"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:layout_marginHorizontal="4dp"/>
+
+        <Button
+                android:id="@+id/move_button"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/batch_button_bg"
+                android:text="移动"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:layout_marginHorizontal="4dp"/>
+
+        <Button
+                android:id="@+id/delete_button"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/batch_button_bg"
+                android:text="删除"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:layout_marginHorizontal="4dp"/>
+
+        <Button
+                android:id="@+id/cancel_button"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/batch_button_bg"
+                android:text="取消"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:layout_marginHorizontal="4dp"/>
+    </LinearLayout>
+
+    <!-- 添加漫画按钮（可拖拽悬浮球，位置由代码通过 translation 控制） -->
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/add_comic_button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:clickable="true"
+            android:focusable="true"
+            app:backgroundTint="@color/colorAccent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:srcCompat="@android:drawable/ic_input_add"
+            app:tint="@color/white" />
+
+    <!-- 弹出菜单布局（Material 风格卡片，位置由代码通过 translation 控制） -->
+    <LinearLayout
+            android:id="@+id/add_menu_layout"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/material_menu_bg"
+            android:clipToOutline="true"
+            android:outlineProvider="background"
+            android:orientation="vertical"
+            android:padding="4dp"
+            android:visibility="gone"
+            android:elevation="10dp"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent">
+
+        <LinearLayout
+                android:id="@+id/add_comic_option"
+                android:layout_width="224dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+            <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_add_comic"
+                    app:tint="@color/colorAccent" />
+
+            <TextView
+                    android:id="@+id/add_comic_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="添加漫画"
+                    android:textColor="@color/black"
+                    android:textSize="16sp" />
+        </LinearLayout>
+
+        <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/dividerColor" />
+
+        <LinearLayout
+                android:id="@+id/add_bookshelf_option"
+                android:layout_width="224dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+            <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_add_bookshelf"
+                    app:tint="@color/colorAccent" />
+
+            <TextView
+                    android:id="@+id/add_bookshelf_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="新增书架"
+                    android:textColor="@color/black"
+                    android:textSize="16sp" />
+        </LinearLayout>
+
+        <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/dividerColor" />
+
+        <LinearLayout
+                android:id="@+id/all_bookshelves_option"
+                android:layout_width="224dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+            <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_bookshelves"
+                    app:tint="@color/colorAccent" />
+
+            <TextView
+                    android:id="@+id/all_bookshelves_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="所有书架"
+                    android:textColor="@color/black"
+                    android:textSize="16sp" />
+        </LinearLayout>
+
+        <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/dividerColor" />
+
+        <LinearLayout
+                android:id="@+id/search_comic_option"
+                android:layout_width="224dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+            <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_search"
+                    app:tint="@color/colorAccent" />
+
+            <TextView
+                    android:id="@+id/search_comic_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="搜索漫画"
+                    android:textColor="@color/black"
+                    android:textSize="16sp" />
+        </LinearLayout>
+
+        <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/dividerColor" />
+
+        <LinearLayout
+                android:id="@+id/favorites_option"
+                android:layout_width="224dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+            <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_star"
+                    app:tint="@color/colorAccent" />
+
+            <TextView
+                    android:id="@+id/favorites_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="我的收藏"
+                    android:textColor="@color/black"
+                    android:textSize="16sp" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- 点击外部区域关闭菜单的遮罩 -->
+    <View
+            android:id="@+id/menu_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:visibility="gone" />
+
+    <!-- 垂直滚动条容器（浮动在漫画区右侧，默认隐藏） -->
+    <LinearLayout
+            android:id="@+id/scrollbar_container"
+            android:layout_width="30dp"
+            android:layout_height="0dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:padding="4dp"
+            android:visibility="invisible"
+            app:layout_constraintTop_toTopOf="@id/comic_view_pager"
+            app:layout_constraintBottom_toBottomOf="@id/comic_view_pager"
+            app:layout_constraintVertical_bias="0.5"
+            app:layout_constraintRight_toRightOf="parent">
+
+        <!-- 顶部上箭头按钮 -->
+        <Button
+                android:id="@+id/first_page_button"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/pointer_up_white"
+                android:text=""
+                android:scaleType="fitXY"
+                android:clickable="true"
+                android:focusable="true" />
+
+        <!-- 滚动条容器 -->
+        <RelativeLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/scrollbar_track"
+                android:padding="2dp"
+                android:clickable="true"
+                android:focusable="true">
+
+            <!-- 滚动位置标记 -->
+            <View
+                    android:id="@+id/scrollbar_thumb"
+                    android:layout_width="8dp"
+                    android:layout_height="32dp"
+                    android:background="@drawable/scrollbar_thumb"
+                    android:layout_centerHorizontal="true"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:translationY="0dp" />
+
+            <!-- 用于触摸检测的透明覆盖层（充满整个白底区域） -->
+            <View
+                    android:id="@+id/vertical_scrollbar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@android:color/transparent"
+                    android:clickable="true"
+                    android:focusable="true" />
+        </RelativeLayout>
+
+        <!-- 底部下箭头按钮 -->
+        <Button
+                android:id="@+id/last_page_button"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/pointer_down_white"
+                android:text=""
+                android:scaleType="fitXY"
+                android:clickable="true"
+                android:focusable="true" />
+
+        <!-- 切换滚动条左右位置按钮（圆形，环绕图标） -->
+        <ImageButton
+                android:id="@+id/scrollbar_swap_button"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/swap_button_bg"
+                android:src="@drawable/ic_swap_around"
+                android:scaleType="centerInside"
+                android:padding="8dp"
+                android:contentDescription="切换滚动条位置"
+                android:clickable="true"
+                android:focusable="true" />
+    </LinearLayout>
+
+    <!-- 电子书容器：覆盖漫画区，独立承载电子书库 Fragment（默认隐藏） -->
+    <FrameLayout
+            android:id="@+id/ebook_container"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toBottomOf="@id/toolbar"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- 浏览模式视图（设置 → 主题 → 浏览模式 开启后显示）：不导入书库、直接读磁盘目录。
+         ★约束与 @id/ebook_container 完全一致：顶边约束在工具栏下沿、底边铺到父容器底部，
+           用来盖住书架条 / 横向滚动条 / 漫画 ViewPager，但**不遮工具栏**。
+         ★声明在 group_overlay / ebook_group_overlay **之前**：两个浮层要压在它之上
+           （浏览态下这两个浮层本来也打不开，只是保证 z 序不会反）。
+         ★根视图背景透明，容器底色由 MainActivity.refreshBrowseTheme() 按昼夜设置。 -->
+    <include
+            android:id="@+id/browse_container"
+            layout="@layout/browse_view"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toBottomOf="@id/toolbar"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- 分组弹窗页（书架 -> 分组 -> 单本漫画）：点击书架上的分组后，在书架上打开的浮层页面。
+         声明为最后一个子 View（z 序最高）。
+         ★顶边**必须**约束在工具栏下沿（top_toBottomOf=@id/toolbar），与 @id/ebook_group_overlay 完全一致：
+         面板是 match_parent，浮层顶在哪、面板顶边就在哪。用户要的效果是「面板顶到应用顶部蓝色工具栏
+         的下沿、工具栏保持可见」，且**漫画各视图大小（小/中/大宫格、列表）打开分组时面板一样高**
+         —— 以前面板高度按「刚好完整显示 3 行条目」算，列表视图的行高只有宫格卡片的零头，
+         列表下算出来的面板明显矮一截（用户反馈「漫画视图是列表时，分组弹窗高度太小」）。
+         内部只有纵向 RecyclerView，没有 ViewPager2，所以不会左右滑动切换。 -->
+    <include
+            android:id="@+id/group_overlay"
+            layout="@layout/group_overlay_panel"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toBottomOf="@id/toolbar"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- 电子书分组浮层：由 EbookLibraryFragment 驱动，默认隐藏，仅电子书标签页下打开分组时显示。
+         ★顶边**必须**约束在工具栏下沿（top_toBottomOf=@id/toolbar），与 @id/ebook_container 同一区域：
+         面板是 match_parent，浮层顶在哪、面板顶边就在哪。用户要的效果是「面板顶到应用顶部蓝色工具栏
+         的下沿、工具栏保持可见」（与漫画分组浮层的约束现已完全一致，两处要一起改），所以：
+           · 约束到 @id/toolbar 的**下沿** = 覆盖书架区、工具栏露出（当前采用）；
+           · 若改成 top_toTopOf=@id/toolbar，面板会盖住工具栏、紧贴系统状态栏下沿；
+           · 若改成 top_toTopOf=parent，面板会一路盖到屏幕最顶端、连系统状态栏一起盖住（均已被否决）。
+         声明在最后 = z 序最高。 -->
+    <include
+            android:id="@+id/ebook_group_overlay"
+            layout="@layout/ebook_group_overlay_panel"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toBottomOf="@id/toolbar"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- 分组弹出时的「顶部工具栏护栏」：透明、elevation 高于工具栏(4dp)，压在工具栏之上。
+         工具栏原本 elevation=4dp，会比分组浮层(scrim elevation 0)更靠上、仍可点
+         （下拉切换/搜索/设置等原功能），且浮层遮罩之外的区域会把它露出来。
+         这层护栏拦截工具栏区域的所有触摸 —— 点工具栏任意处不再触发原功能，
+         而是缩回分组弹出（与漫画一致）；仅漫画/电子书分组弹出时显示，由
+         MainActivity 在 show/close 分组时切换可见性。 -->
+    <View
+            android:id="@+id/group_toolbar_guard"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            android:elevation="8dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="@id/toolbar"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- 批量添加 / 删除漫画期间的底部提示。★与电子书侧的「正在添加中…」胶囊同一套做法：
+         刻意做成非模态（不 clickable / 不 focusable），触摸会穿透到下面的书架 ——
+         用户可以照常翻书架、切页签、进设置，等它自己跑完。
+         文字里的 N/M 由代码刷新（MainActivity.showComicBusy / postComicBusyProgress）。
+         根是 ConstraintLayout，不吃 layout_gravity，所以用「左右都约束到 parent + wrap_content」居中。 -->
+    <LinearLayout
+            android:id="@+id/comic_busy"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_comic_busy"
+            android:elevation="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent">
+
+        <ProgressBar
+                android:id="@+id/comic_busy_spinner"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:indeterminateTint="@color/white" />
+
+        <TextView
+                android:id="@+id/comic_busy_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:textColor="@color/white"
+                android:textSize="13sp" />
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

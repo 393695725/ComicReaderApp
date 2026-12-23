@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  漫画「批量添加 / 删除中」底部胶囊的底色：半透明深底 + 大圆角。
+  与电子书侧的 bg_ebook_import_busy 同一套观感（两侧刻意各留一份，互不引用）。
+  刻意不跟随昼夜：它浮动在书架内容之上，深底白字在日间/夜间两种背景下都清晰。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+       android:shape="rectangle">
+    <solid android:color="#E6101010" />
+    <corners android:radius="22dp" />
+</shape>

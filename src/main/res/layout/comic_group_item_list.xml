@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  分组行（列表模式）：与 comic_item_list.xml 同一套行样式（左侧 56×56 缩略图 + 右侧两行文字），
+  使分组与单本漫画在列表视图下排布一致。左侧缩略图为分组内最多 4 本封面的 2×2 拼贴。
+  第二行为「N 本漫画」，不含收藏星标（分组本身不可收藏）。
+  行底色与文字色由 ComicAdapter 按昼夜设置（项目无 values-night，颜色必须由代码切换）。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:background="@color/cardBackground"
+              android:foreground="?attr/selectableItemBackground"
+              android:gravity="center_vertical"
+              android:orientation="horizontal"
+              android:paddingStart="12dp"
+              android:paddingTop="8dp"
+              android:paddingEnd="12dp"
+              android:paddingBottom="8dp">
+
+    <!-- 封面区：**固定 2×2 四格**缩略图拼贴（56×56 内，张数不足的格子留空），
+         槽位分配由 ComicAdapter.bindGroupCovers 控制。
+         与宫格版同样有内边距 + 图与图的间距（尺寸小，所以边距都相应收窄），
+         用来和右侧「单本漫画」的整块方形缩略图区分开。
+         ★同样**故意不写 android:background**：彩色外框（bg_group_cover_frame_small）
+         改由 bindGroupCovers 在封面路径就绪时才挂上，避免刷新时先闪一个空框。 -->
+    <LinearLayout
+            android:id="@+id/group_cover_grid"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:orientation="vertical"
+            android:padding="2dp">
+
+        <LinearLayout
+                android:id="@+id/group_cover_row1"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+            <ImageView
+                    android:id="@+id/group_cover_1"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_margin="1.5dp"
+                    android:layout_weight="1"
+                    android:scaleType="centerCrop"
+                    android:src="@android:drawable/ic_menu_gallery" />
+
+            <ImageView
+                    android:id="@+id/group_cover_2"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_margin="1.5dp"
+                    android:layout_weight="1"
+                    android:scaleType="centerCrop"
+                    android:src="@android:drawable/ic_menu_gallery" />
+        </LinearLayout>
+
+        <LinearLayout
+                android:id="@+id/group_cover_row2"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+            <ImageView
+                    android:id="@+id/group_cover_3"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_margin="1.5dp"
+                    android:layout_weight="1"
+                    android:scaleType="centerCrop"
+                    android:src="@android:drawable/ic_menu_gallery" />
+
+            <ImageView
+                    android:id="@+id/group_cover_4"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_margin="1.5dp"
+                    android:layout_weight="1"
+                    android:scaleType="centerCrop"
+                    android:src="@android:drawable/ic_menu_gallery" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 文字区：两行（分组名 / N 本漫画） -->
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+        <TextView
+                android:id="@+id/group_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/textPrimary"
+                android:textSize="16sp" />
+
+        <TextView
+                android:id="@+id/group_count"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/textSecondary"
+                android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 收藏星标：分组也可收藏（行右端，与单本漫画列表行的星标同一位置与尺寸） -->
+    <ImageView
+            android:id="@+id/favorite_button"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="4dp"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:contentDescription="收藏分组"
+            android:focusable="true"
+            android:padding="3dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_star_empty" />
+
+</LinearLayout>

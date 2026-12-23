@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+       android:shape="rectangle">
+    <!-- 选中态：半透明主题色填充 + 加粗描边，确保高亮明显可见 -->
+    <solid android:color="#403A2DB5" />
+    <corners android:radius="14dp" />
+    <stroke android:width="4dp" android:color="@color/shelfCardSelectedStroke" />
+</shape>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:orientation="vertical"
+              android:padding="8dp">
+
+    <TextView
+            android:id="@+id/favorites_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="@string/favorites_empty"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+    <!-- 固定高度，项多时内部滚动；空提示独立于列表常驻；文字色/分割线色在 Java 中随昼夜设置 -->
+    <ListView
+            android:id="@+id/favorites_list"
+            android:layout_width="match_parent"
+            android:layout_height="360dp"
+            android:dividerHeight="0.5dp"
+            android:scrollbars="vertical"
+            android:scrollbarThumbVertical="?attr/scrollbarThumb"
+            android:scrollbarTrackVertical="@null" />
+</LinearLayout>

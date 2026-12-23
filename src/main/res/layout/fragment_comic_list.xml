@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 根布局使用 ConstraintLayout 而非 LinearLayout+match_parent，
+     避免 ViewPager2(内部RecyclerView)嵌套环境中 match_parent 测量不准、
+     操作触发重测后高度累积缩小的 bug。
+     用约束明确将 SwipeRefreshLayout 锚定到 page_header 底部与 parent 底部，
+     无论 header 显示/隐藏都能正确填满剩余空间。 -->
+<androidx.constraintlayout.widget.ConstraintLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        xmlns:tools="http://schemas.android.com/tools"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+    <!-- 首页「最近阅读」头部：仅 position 0（首页）显示，其余页隐藏。
+         标题行可点击：点「最近阅读」文字或右侧三角箭头即可展开 / 收起下方的续读卡片区域
+         （抽拉式；收起后只留标题行，列表上移，展开 / 收起状态会记住）。 -->
+    <LinearLayout
+            android:id="@+id/page_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent"
+            app:layout_constraintBottom_toTopOf="@id/page_swipe_refresh">
+
+        <!-- 标题行：整行可点（点击区域比文字大，手指好按） -->
+        <LinearLayout
+                android:id="@+id/page_header_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="4dp">
+
+            <TextView
+                    android:id="@+id/page_header_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="最近阅读"
+                    android:textColor="#E0E0E0"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+            <!-- 展开 / 收起指示：展开时朝上（点它收起），收起时朝下（点它展开）。
+                 颜色由代码按昼夜设置（日间深灰 / 夜间浅灰），避免日间白底上看不见。 -->
+            <ImageView
+                    android:id="@+id/page_header_arrow"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="展开或收起最近阅读"
+                    android:src="@drawable/ic_arrow_drop_down" />
+        </LinearLayout>
+
+        <!-- 可抽拉的正文：续读横向列表 + 分割线。收起时整块隐藏，标题行保留。 -->
+        <LinearLayout
+                android:id="@+id/page_header_body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+            <!-- 左右滑动提示与顶部工具栏同款：浮在两端、不拦截触摸，能滑时才显示 -->
+            <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/page_header_recycler"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipToPadding="false"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="4dp"
+                        tools:listitem="@layout/comic_item" />
+
+                <!-- 与书架条左右箭头同款：28dp 半透明黑圆底 + 白色 chevron，点击滚动约一屏 -->
+                <ImageButton
+                        android:id="@+id/page_header_scroll_hint_left"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_gravity="start|center_vertical"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="向左滚动最近阅读"
+                        android:scaleType="centerInside"
+                        android:visibility="gone"
+                        app:srcCompat="@drawable/ic_shelf_arrow_left" />
+
+                <ImageButton
+                        android:id="@+id/page_header_scroll_hint_right"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_gravity="end|center_vertical"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="向右滚动最近阅读"
+                        android:scaleType="centerInside"
+                        android:visibility="gone"
+                        app:srcCompat="@drawable/ic_shelf_arrow_right" />
+            </FrameLayout>
+
+            <!-- 续读与下方列表之间的分割线（随正文一起展开 / 收起） -->
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_marginTop="4dp"
+                    android:background="#444444" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 空状态提示：竖向链式约束在「最近阅读」+ 分割线下方、列表区上方，
+         与 SwipeRefreshLayout 互不重叠；page_swipe_refresh 的 top 改为依赖本视图，
+         本视图 GONE 时约束回退到 page_header 底部，列表区仍正确填满。 -->
+    <TextView
+            android:id="@+id/empty_state_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/no_comics"
+            android:textColor="@color/textSecondary"
+            android:textSize="16sp"
+            android:gravity="center"
+            android:paddingTop="12dp"
+            android:visibility="gone"
+            app:layout_constraintTop_toBottomOf="@id/page_header"
+            app:layout_constraintBottom_toTopOf="@id/page_swipe_refresh"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent" />
+
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/page_swipe_refresh"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            app:layout_constraintTop_toBottomOf="@id/empty_state_text"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent">
+
+        <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/page_recycler_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingLeft="2dp"
+                android:paddingTop="0dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="8dp"
+                tools:listitem="@layout/comic_item" />
+
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

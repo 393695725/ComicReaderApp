@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  电子书书架页。根是 FrameLayout 而非 LinearLayout：分组浮层要作为「最后声明的子 View」盖在整页之上
+  （z 序最高、match_parent 铺满），若根是纵向 LinearLayout，match_parent 高度的浮层会被当成一个普通
+  子项参与分配，把 ViewPager2 挤扁。故内容层单独包一层纵向 LinearLayout，浮层平级放它后面。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- ★内容容器**故意不写 android:background**：本工程的主题是代码切的（ComicStorage.darkMode），
+         写死 @color/background(#121212) 等于给整页钉了一层恒黑兜底 —— 代码只给外层 rootView 设了
+         主题色，会被这一层完全盖住，任何子层一旦透明/新建就露黑。底色一律交由
+         EbookLibraryFragment.applyEbookTheme() 设到 rootView 与 pager 上。 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+    <!-- 书架切换标签 + 右上角设置 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <!-- ★书架标签左右滚动提示箭头：仅当标签总宽超出屏宽（可左右滑）时由代码置为可见，点击滚动约一屏 -->
+        <ImageButton
+            android:id="@+id/ebook_shelf_arrow_left"
+            android:layout_width="28dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="向左滚动电子书书架"
+            android:scaleType="centerInside"
+            android:visibility="gone"
+            app:srcCompat="@drawable/ic_shelf_arrow_left" />
+
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/ebook_shelf_tabs"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@color/background"
+            app:tabGravity="start"
+            app:tabIndicatorColor="@color/colorAccent"
+            app:tabMode="scrollable"
+            app:tabSelectedTextColor="@color/white"
+            app:tabTextColor="@color/textSecondary" />
+
+        <ImageButton
+            android:id="@+id/ebook_shelf_arrow_right"
+            android:layout_width="28dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="向右滚动电子书书架"
+            android:scaleType="centerInside"
+            android:visibility="gone"
+            app:srcCompat="@drawable/ic_shelf_arrow_right" />
+    </LinearLayout>
+
+    <!-- 内联搜索框（悬浮球「搜索电子书」展开，默认隐藏） -->
+    <LinearLayout
+        android:id="@+id/ebook_search_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/ebook_search_edit"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:hint="@string/ebook_search_book_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textColorHint="@color/textSecondary"
+            android:textSize="15sp" />
+
+        <ImageButton
+            android:id="@+id/ebook_search_close"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="关闭搜索"
+            app:srcCompat="@drawable/ic_close"
+            app:tint="@color/textSecondary" />
+    </LinearLayout>
+
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/ebook_pager"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <!-- 多选操作栏（默认隐藏）：全选 / 移动 / 删除 / 取消。
+         ★「已选 N 本」不在这里 —— 已改为与漫画一致，显示在屏幕左上角的批量操作标题栏
+         （activity_main.xml 的 @id/batch_toolbar，蓝底白字），由
+         EbookLibraryFragment -> Host.onEbookSelectionModeChanged(active, count) 驱动。
+         ★按钮样式与漫画多选底栏一致：四个等宽、「圆角实底」按钮（10dp 圆角，形状同
+         @drawable/batch_button_bg），40dp 高、左右各 4dp 间距。
+         底色与文字色由代码现算（见 EbookLibraryFragment.applyActionBarStyle）：
+           · 底色 = 电子书主题色 accent（默认亮红，可在「主题颜色 → 文字」里改）—— 与页面背景
+             （bg：昼夜中性色或自定义背景色）必有区分，不会再像原来那样「按钮与背景糊在一起」；
+           · 文字色按 accent 的深浅自动配「白 / 近黑」，按下水波纹同法反色，保证字压得住底色。
+         XML 里的 background/textColor 只是兜底（代码会在应用主题时整体覆盖）。 -->
+    <LinearLayout
+        android:id="@+id/ebook_action_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:background="@color/background"
+        android:elevation="6dp"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="6dp"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/ebook_sel_all"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/batch_button_bg"
+            android:text="@string/ebook_select_all"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/ebook_sel_move"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/batch_button_bg"
+            android:text="@string/ebook_move"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/ebook_sel_delete"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/batch_button_bg"
+            android:text="@string/ebook_delete"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/ebook_sel_cancel"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="4dp"
+            android:background="@drawable/batch_button_bg"
+            android:text="@string/ebook_cancel"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- 批量导入（可能几百本）期间的底部提示。★刻意做成非模态：不 clickable / 不 focusable，
+         触摸会穿透到下面的书架 —— 用户可以照常翻书架、切页签、返回，等它自己跑完。
+         文字里的 N/M 由代码刷新（EbookLibraryFragment.showImportBusy）。 -->
+    <LinearLayout
+        android:id="@+id/ebook_import_busy"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="20dp"
+        android:background="@drawable/bg_ebook_import_busy"
+        android:elevation="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/ebook_import_spinner"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:indeterminateTint="@color/white" />
+
+        <TextView
+            android:id="@+id/ebook_import_busy_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/white"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 分组浮层(@layout/ebook_group_overlay_panel)已上移到 activity_main.xml，作为覆盖整个内容区
+         （含工具栏、顶到状态栏）的全屏浮层，与漫画分组浮层同级。这里不再 include，避免被限制在
+         仅「书架区域」之内（书架区域在工具栏之下，无法顶到状态栏）。 -->
+</FrameLayout>

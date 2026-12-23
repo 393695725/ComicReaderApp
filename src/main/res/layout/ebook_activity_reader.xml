@@ -1,0 +1,439 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  电子书阅读页：与漫画阅读页（activity_reader.xml）一致的「主体 + 覆盖层」结构。
+  内容区 ebook_content 铺满整个窗口；ebook_top_bar / ebook_bottom_bar 是**覆盖层**（FrameLayout 直接子 View），
+  显隐只做 translationY 滑入滑出，不占位、不改变内容区尺寸 —— 所以顶/底栏显隐时内容区零重排、零抖动。
+  默认两者都 GONE（进入阅读只显示正文），点击内容区九宫格中间格唤出，显示时点击内容区任意位置收起。
+  声明顺序即 z 序：content 在最底，顶/底栏浮在其上，设置面板最后（永远在最上层）。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/ebook_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background">
+
+    <!-- 信息行 + 正文区：纵向排列。信息行是**常驻占位**的一行（不是覆盖层，见其注释），
+         正文区用 weight=1 自动让出这一行的高度。 -->
+    <LinearLayout
+        android:id="@+id/ebook_body"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- 内容区最顶部一行：左侧「本章目录标题」、右侧「当前页/总页数」，字号刻意小于正文。
+             ★这里必须是**占位**结构而不是覆盖层：覆盖会压住正文第一行（正文从 body 上边距起排）。
+             正文区因此比整屏矮一行，这是正确行为 —— 分页页高（measurePageSize 取 ebook_content 尺寸）
+             与滚动视口高（webView 高度）都随之变小，两处都基于实测尺寸，无需各自补偿。
+             颜色随阅读主题在 applyContentBackground() 里刷（含章节名与页码两个子 TextView）。 -->
+        <LinearLayout
+            android:id="@+id/ebook_reading_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:id="@+id/ebook_header_chapter"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/textPrimary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/ebook_header_page"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:singleLine="true"
+                android:textColor="@color/textPrimary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 内容区：吃满信息行以下的剩余高度（顶/底栏仍为覆盖层，不影响其显示） -->
+        <FrameLayout
+            android:id="@+id/ebook_content"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <WebView
+                android:id="@+id/ebook_webview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <androidx.viewpager2.widget.ViewPager2
+                android:id="@+id/ebook_pager"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <!-- 加载遮罩：解析 / 分页期间覆盖内容区，背景用阅读主题色，避免露出深色根背景造成的「黑屏」 -->
+            <FrameLayout
+                android:id="@+id/ebook_loading"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:indeterminate="true"
+                    android:indeterminateTint="#2196F3" />
+
+                <TextView
+                    android:id="@+id/ebook_loading_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginTop="56dp"
+                    android:text="@string/ebook_loading"
+                    android:textSize="14sp" />
+
+                <!-- 大书首开排版久等的兜底：只在这条路走够久之后才亮出来（见 armLoadingFallback）。
+                     点它 = 放弃整本排版，改用只渲染可视窗口的滚动模式 —— 几百万字也是秒开。 -->
+                <TextView
+                    android:id="@+id/ebook_loading_action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginTop="112dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="16dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp"
+                    android:text="@string/ebook_loading_fallback"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 听书浮窗（覆盖层，默认 GONE）：胶囊描边，左耳机＝打开听书面板，右圆圈叉＝结束听书。
+         只在**一场听书里**出现（会话非空闲），开始听书后由 refreshTtsFloat() 亮出来、结束即收。
+         ★声明位置在顶/底栏之前：底栏展开时不和底栏那排按钮叠在一起（底栏不透明，直接盖住它）。
+         底色/描边/图标染色都在 applyTtsFloatTheme() 里按阅读主题刷，布局里不写死颜色。 -->
+    <LinearLayout
+        android:id="@+id/ebook_tts_float"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="20dp"
+        android:clickable="true"
+        android:focusable="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="2dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/ebook_tts_float_open"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/ebook_tts"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            app:srcCompat="@drawable/ebook_ic_tts" />
+
+        <ImageButton
+            android:id="@+id/ebook_tts_float_close"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/ebook_tts_stop"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            app:srcCompat="@drawable/ebook_ic_tts_stop" />
+    </LinearLayout>
+
+    <!-- 设置面板展开时的正文遮罩（覆盖层，默认 GONE）：面板是 Activity 内的覆盖层而不是 Dialog，
+         拿不到系统的 dim，所以自己贴一层半透明遮罩让阅读区「变淡」（与听书面板的 dim 0.32 同观感）。
+         颜色在 EbookReaderActivity.showSettingsScrim() 里按主题给（浅色=淡绿 30%，夜间=黑 32%）。
+         ★只在面板可见时出现；clickable 是为了「点遮罩＝收起面板」，不能常驻 ——
+           常驻会吃掉所有点击/横滑手势，翻页与唤出顶/底栏全部失效。
+         声明位置在设置面板之前：z 序上遮罩在正文之上、面板之下。 -->
+    <View
+        android:id="@+id/ebook_settings_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="false"
+        android:visibility="gone" />
+
+    <!-- 顶部栏（覆盖层，默认隐藏）：clickable 防止触摸穿透到下层内容区 -->
+    <LinearLayout
+        android:id="@+id/ebook_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:layout_gravity="top"
+        android:background="@color/colorPrimary"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/ebook_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="返回"
+            android:scaleType="centerInside"
+            app:srcCompat="@drawable/ic_back"
+            app:tint="@color/white" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ebook_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="marquee"
+                android:singleLine="true"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:scrollHorizontally="true"
+                android:textColor="@color/white"
+                android:textSize="16sp" />
+
+            <com.comicreader.activities.ebook.EbookMarqueeTextView
+                android:id="@+id/ebook_chapter"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:alpha="0.82"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ebook_stats"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:textColor="@color/white"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 底部栏（覆盖层，默认隐藏）：clickable 防止触摸穿透到下层内容区 -->
+    <LinearLayout
+        android:id="@+id/ebook_bottom_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@color/colorPrimary"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:padding="4dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/ebook_btn_prev_chapter"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_prev_chapter"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ebook_ic_chapter_prev"
+                app:tint="@color/white" />
+
+            <TextView
+                android:id="@+id/ebook_progress_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="0%"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/ebook_seek"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/ebook_page_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+
+            <ImageButton
+                android:id="@+id/ebook_btn_next_chapter"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_next_chapter"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ebook_ic_chapter_next"
+                app:tint="@color/white" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/ebook_btn_toc"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_toc"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ebook_ic_list"
+                app:tint="@color/white" />
+
+            <ImageButton
+                android:id="@+id/ebook_btn_bookmark"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_bookmarks"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ebook_ic_bookmark_add"
+                app:tint="@color/white" />
+
+            <ImageButton
+                android:id="@+id/ebook_btn_search"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_search"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_search"
+                app:tint="@color/white" />
+
+            <ImageButton
+                android:id="@+id/ebook_btn_autoscroll"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_auto_scroll"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ebook_ic_autoscroll"
+                app:tint="@color/white" />
+
+            <ImageButton
+                android:id="@+id/ebook_btn_tts"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_tts"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ebook_ic_tts"
+                app:tint="@color/white" />
+
+            <ImageButton
+                android:id="@+id/ebook_btn_settings"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/ebook_settings"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_settings"
+                app:tint="@color/white" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 自动滚屏倒计时的**底部弹出框**：直接挂在根 FrameLayout 上（不在纵向 LinearLayout 里）
+         → 完全不参与排版，正文页高（measurePageSize 取 ebook_content 实测尺寸）与滚动视口高
+           （webView 高度）都不受影响，开启/关闭零重排。
+         默认 GONE，只在自动滚屏期间显示；不设 clickable → 不消费触摸，事件照常落到下层正文。
+         marginBottom 留出底栏高度（?attr/actionBarSize），与底栏同时出现时不叠在一起。
+         底色/描边/小字颜色随阅读主题在 applyContentBackground() 里刷；圆角与阴影在代码里给。 -->
+    <TextView
+        android:id="@+id/ebook_footer_countdown"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="24dp"
+        android:gravity="center"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:singleLine="true"
+        android:textColor="@color/textPrimary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- 拖动底部进度条时的**悬浮页数气泡**：与设置面板滑块的气泡（ebook_reader_settings_panel.xml
+         里的 ebook_seek_bubble）同一款式，挂在根 FrameLayout 上不参与排版（正文页高/滚动视口高
+         零影响），默认 GONE，只在按住进度条拖动期间显示；横向跟手拇指、竖在进度条上方。 -->
+    <TextView
+        android:id="@+id/ebook_progress_bubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:gravity="center"
+        android:background="@drawable/ebook_bubble_bg"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:singleLine="true"
+        android:textColor="@color/white"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- 阅读设置面板（从底部滑出，覆盖底部栏，圆角，改即生效，无完成/取消）。
+         声明在最后 —— z 序在最上层，顶/底栏滑入也不会盖住它 -->
+    <include
+        android:id="@+id/ebook_settings_panel"
+        layout="@layout/ebook_reader_settings_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom" />
+</FrameLayout>

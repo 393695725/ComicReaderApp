@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色模式颜色 -->
+    <color name="colorPrimary">#2196F3</color>
+    <color name="colorPrimaryDark">#1976D2</color>
+    <color name="colorAccent">#FF4081</color>
+    <color name="batch_button_blue">#1565C0</color>
+    <color name="star_yellow">#FFC107</color>
+
+    <!-- 背景颜色 -->
+    <color name="windowBackground">#121212</color>
+    <color name="cardBackground">#1E1E1E</color>
+    <color name="imageBackground">#2C2C2C</color>
+    <color name="background">#121212</color>
+
+    <!-- 文本颜色 -->
+    <color name="textPrimary">#FFFFFF</color>
+    <color name="textSecondary">#B0B0B0</color>
+
+    <!-- 其他颜色 -->
+    <color name="dividerColor">#2C2C2C</color>
+    <color name="transparent">#00000000</color>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+    <color name="yellow">#FFEB3B</color>
+    <color name="gray">#808080</color>
+    <color name="selectedBookshelfColor">#4CAF50</color>
+
+    <!-- 阅读页底部菜单 -->
+    <color name="reader_bottom_bg_dark">#CC000000</color>
+    <color name="reader_bottom_bg_light">#E6FFFFFF</color>
+
+    <!-- 书架样式：卡片墙 / 底部Tab 现代化配色 -->
+    <color name="shelfStyleAccent">#534AB7</color>
+    <color name="shelfCardBg">#1A1A1F</color>
+    <color name="shelfTabBarBg">#16161B</color>
+    <color name="shelfTabSelectedText">#FFFFFF</color>
+    <color name="shelfTabUnselectedText">#9CA3AF</color>
+
+    <!-- Material 弹框表面与文字（昼夜） -->
+    <color name="dialog_surface_dark">#242424</color>
+    <color name="dialog_surface_light">#FFFFFF</color>
+    <color name="dialog_text_primary_dark">#FFFFFF</color>
+    <color name="dialog_text_primary_light">#1C1B1F</color>
+    <color name="dialog_text_secondary_dark">#B0B0B0</color>
+    <color name="dialog_text_secondary_light">#605D66</color>
+    <color name="dialog_divider_dark">#3A3A3A</color>
+    <color name="dialog_divider_light">#E3E0E6</color>
+    <color name="sheet_handle">#9CA3AF</color>
+    <color name="dialog_danger">#E5484D</color>
+
+    <!-- 弹框按钮：确定=蓝、取消/中性=灰（灰底弹框上的圆角按钮） -->
+    <color name="dialog_btn_blue">#2196F3</color>
+    <color name="dialog_btn_gray">#5A5A5A</color>
+
+    <!-- 卡片墙选中描边（在黑底更醒目，比主题靛紫更亮） -->
+    <color name="shelfCardSelectedStroke">#9C8CFF</color>
+
+    <!-- 分组封面拼贴的外框描边：中明度靛紫，昼夜底色上都能看清，
+         用来在书架上区分「分组（2×2 拼贴 + 彩框）」与「单本漫画（整块封面、无框）」 -->
+    <color name="group_frame_stroke">#7C6CFF</color>
+    <!-- 书架/漫画区分割线（昼夜自适应） -->
+    <color name="regionDividerDark">#3A3A3A</color>
+    <color name="regionDividerLight">#D0D0D0</color>
+
+    <!-- FileBrowser 昼夜：浅色态用到的项背景 -->
+    <color name="file_item_bg_light">#F2F2F2</color>
+
+    <!-- 统一选择器：多选高亮底色（蓝，带透明度，昼夜通用） -->
+    <color name="selection_overlay">#332196F3</color>
+
+    <!-- 首页左上角模式切换弹窗：选中行高亮（比 selection_overlay 更明显） -->
+    <color name="mode_menu_selected">#662196F3</color>
+
+    <!-- 统一下拉菜单边框色（昼夜自适应，用于区分菜单与背景） -->
+    <color name="menu_border_dark">#3A3A3A</color>
+    <color name="menu_border_light">#D0D0D0</color>
+</resources>

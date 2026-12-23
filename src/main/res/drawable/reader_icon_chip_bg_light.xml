@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 阅读页页码行左侧「预览」图标的浅色底色（白天）：半透明白（#CCFFFFFF），
+     与黑色的图标、黑色页码文字配套；底色比夜间略不透明，避免黑色文字压在漫画的
+     深色画格上时看不清。带按压水波反馈（mask 限定在自身范围内）。
+     夜间用深色版 reader_icon_chip_bg（#80000000）。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+        android:color="#33000000">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#CCFFFFFF" />
+        </shape>
+    </item>
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFFFF" />
+        </shape>
+    </item>
+</ripple>

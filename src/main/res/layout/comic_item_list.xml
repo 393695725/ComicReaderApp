@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  漫画列表模式（视图大小=列表）的单项布局：左侧 56×56 缩略图，
+  右侧两行文字（第一行名称、第二行「收藏图标 + 已读进度 · 共 N 页」）。
+  收藏图标放在第二行「已读」前面，尺寸与 12sp 次要文字配套（20dp 视图含 3dp 内边距，星形视觉约 14dp），
+  不再压在封面上，因此也去掉了半透明黑底。
+  行底色与文字色由 ComicAdapter 按昼夜设置（项目无 values-night，颜色必须由代码切换）。
+  注意：所有 id 必须与 comic_item.xml 保持一致，使适配器 onBindViewHolder 的绑定逻辑可原样复用。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:background="@color/cardBackground"
+              android:foreground="?attr/selectableItemBackground"
+              android:gravity="center_vertical"
+              android:orientation="horizontal"
+              android:paddingStart="12dp"
+              android:paddingTop="8dp"
+              android:paddingEnd="12dp"
+              android:paddingBottom="8dp">
+
+    <!-- 封面缩略图 -->
+    <ImageView
+            android:id="@+id/comic_cover"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:scaleType="centerCrop"
+            android:src="@android:drawable/ic_menu_gallery" />
+
+    <!-- 文字区：两行（名称 / 收藏图标 + 已读进度 + 共几页），整体垂直居中于缩略图 -->
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+        <TextView
+                android:id="@+id/comic_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/textPrimary"
+                android:textSize="16sp" />
+
+        <!-- 第二行：收藏图标（在「已读」之前）+ 进度文字 -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+            <ImageView
+                    android:id="@+id/favorite_button"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@android:color/transparent"
+                    android:clickable="true"
+                    android:contentDescription="收藏"
+                    android:focusable="true"
+                    android:padding="3dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_star_empty" />
+
+            <TextView
+                    android:id="@+id/comic_progress"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="@color/textSecondary"
+                    android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>

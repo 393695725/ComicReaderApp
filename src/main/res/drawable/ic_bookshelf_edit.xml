@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp"
+        android:height="24dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+    <!-- 书架网格 -->
+    <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M3,4h9v3H3zM3,9h9v3H3zM3,14h6v3H3z" />
+    <!-- 编辑铅笔 -->
+    <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M14,14.5l2,-2l5.5,5.5l-2,2zM18,10.5l1.5,-1.5c0.55,-0.55 1.45,-0.55 2,0l1,1c0.55,0.55 0.55,1.45 0,2L21,13.5z" />
+</vector>

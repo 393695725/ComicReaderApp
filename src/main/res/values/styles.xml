@@ -1,0 +1,199 @@
+<resources>
+
+    <!-- Base application theme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <!-- Customize your theme here. -->
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:textColor">@color/textPrimary</item>
+        <!-- 添加Toolbar样式 -->
+        <item name="toolbarStyle">@style/BatchToolbarStyle</item>
+        <!-- 默认 AlertDialog 使用 Material 风格（暗色，与全局默认一致） -->
+        <item name="alertDialogTheme">@style/ThemeOverlay.App.MaterialDialog</item>
+    </style>
+
+    <!-- 批量操作Toolbar样式 -->
+    <style name="BatchToolbarStyle" parent="Widget.AppCompat.Toolbar">
+        <item name="titleTextAppearance">@style/BatchToolbarTitleText</item>
+    </style>
+
+    <!-- 批量操作Toolbar标题文字样式 -->
+    <style name="BatchToolbarTitleText" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">marquee</item>
+        <item name="android:marqueeRepeatLimit">marquee_forever</item>
+        <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
+        <item name="android:scrollHorizontally">true</item>
+    </style>
+
+    <style name="ReaderTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <!-- 让未显式指定主题的 AlertDialog 也获得 Material 外观（默认暗色 / 灰底白字） -->
+    <style name="ThemeOverlay.App.MaterialDialog" parent="Theme.MaterialComponents.Dialog.Alert">
+        <item name="colorPrimary">@color/shelfStyleAccent</item>
+        <item name="colorAccent">@color/shelfStyleAccent</item>
+        <item name="colorSurface">@color/dialog_surface_dark</item>
+        <item name="colorBackgroundFloating">@color/dialog_surface_dark</item>
+        <item name="android:colorBackground">@color/dialog_surface_dark</item>
+        <item name="colorOnSurface">@color/dialog_text_primary_dark</item>
+        <item name="android:textColorPrimary">@color/dialog_text_primary_dark</item>
+        <item name="android:textColorSecondary">@color/dialog_text_secondary_dark</item>
+        <!-- 圆角边框：MaterialAlertDialog 的背景形状来自 MaterialAlertDialog.* 样式的
+             shapeAppearance，而该值默认引用 ?attr/shapeAppearanceMediumComponent。
+             直接覆盖这个属性即可让弹框四角变圆，且不会打断 alertDialog 的布局属性链
+             （覆盖 alertDialogStyle 本身会导致 mtrl_alert_dialog inflate 崩溃）。 -->
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearanceOverlay.App.Dialog.Rounded</item>
+        <!-- 填充式圆角按钮：确定=蓝、取消/中性=灰，灰底弹框上清晰可见 -->
+        <item name="buttonBarPositiveButtonStyle">@style/DialogButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/DialogButton.Negative</item>
+        <item name="buttonBarNeutralButtonStyle">@style/DialogButton.Neutral</item>
+        <!-- 覆盖 EMUI/鸿蒙在 Material 对话框标题左侧自动注入的应用图标 -->
+        <item name="android:dialogIcon">@null</item>
+    </style>
+
+    <!-- 弹框按钮样式：填充式圆角矩形，确定=蓝、取消/中性=灰，白字，灰底弹框上清晰可见 -->
+    <style name="DialogButton.Positive" parent="Widget.MaterialComponents.Button">
+        <item name="backgroundTint">@color/dialog_btn_blue</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="cornerRadius">10dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:paddingLeft">20dp</item>
+        <item name="android:paddingRight">20dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+    <style name="DialogButton.Negative" parent="Widget.MaterialComponents.Button">
+        <item name="backgroundTint">@color/dialog_btn_gray</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="cornerRadius">10dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:paddingLeft">20dp</item>
+        <item name="android:paddingRight">20dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+    <style name="DialogButton.Neutral" parent="Widget.MaterialComponents.Button">
+        <item name="backgroundTint">@color/dialog_btn_gray</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="cornerRadius">10dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:paddingLeft">20dp</item>
+        <item name="android:paddingRight">20dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+
+    <!-- 日间版 Material 弹框主题（与暗色版对称：圆角+填充式按钮） -->
+    <style name="ThemeOverlay.App.MaterialDialog.Light" parent="Theme.MaterialComponents.Dialog.Alert">
+        <item name="colorPrimary">@color/shelfStyleAccent</item>
+        <item name="colorAccent">@color/shelfStyleAccent</item>
+        <item name="colorSurface">@color/dialog_surface_light</item>
+        <item name="colorBackgroundFloating">@color/dialog_surface_light</item>
+        <item name="android:colorBackground">@color/dialog_surface_light</item>
+        <item name="colorOnSurface">@color/dialog_text_primary_light</item>
+        <item name="android:textColorPrimary">@color/dialog_text_primary_light</item>
+        <item name="android:textColorSecondary">@color/dialog_text_secondary_light</item>
+        <!-- 圆角：与暗色版一致用 shapeAppearanceMediumComponent（非 shapeAppearanceOverlay） -->
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearanceOverlay.App.Dialog.Rounded</item>
+        <!-- 填充式圆角按钮：确定=蓝、取消=灰，与暗色版一致 -->
+        <item name="buttonBarPositiveButtonStyle">@style/DialogButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/DialogButton.Negative</item>
+        <item name="buttonBarNeutralButtonStyle">@style/DialogButton.Neutral</item>
+        <!-- 覆盖 EMUI/鸿蒙在 Material 对话框标题左侧自动注入的应用图标 -->
+        <item name="android:dialogIcon">@null</item>
+    </style>
+
+    <style name="DialogButtonLight.Positive" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/shelfStyleAccent</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="DialogButtonLight.Negative" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/dialog_text_primary_light</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="DialogButtonLight.Neutral" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/dialog_text_secondary_light</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <!-- Material 弹框圆角（对话框背景形状，由 shapeAppearanceMediumComponent 引用） -->
+    <style name="ShapeAppearanceOverlay.App.Dialog.Rounded" parent="ShapeAppearanceOverlay.MaterialComponents.BottomSheet">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+
+    <!-- 底部抽屉（暗色） -->
+    <style name="ThemeOverlay.App.BottomSheet" parent="Theme.MaterialComponents.BottomSheetDialog">
+        <item name="colorPrimary">@color/shelfStyleAccent</item>
+        <item name="colorAccent">@color/shelfStyleAccent</item>
+        <item name="colorSurface">@color/dialog_surface_dark</item>
+        <item name="colorBackgroundFloating">@color/dialog_surface_dark</item>
+        <item name="android:colorBackground">@color/dialog_surface_dark</item>
+        <item name="colorOnSurface">@color/dialog_text_primary_dark</item>
+        <item name="android:textColorPrimary">@color/dialog_text_primary_dark</item>
+        <item name="android:textColorSecondary">@color/dialog_text_secondary_dark</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.App.BottomSheet.Rounded</item>
+    </style>
+
+    <!-- 底部抽屉（日间） -->
+    <style name="ThemeOverlay.App.BottomSheet.Light" parent="Theme.MaterialComponents.BottomSheetDialog">
+        <item name="colorPrimary">@color/shelfStyleAccent</item>
+        <item name="colorAccent">@color/shelfStyleAccent</item>
+        <item name="colorSurface">@color/dialog_surface_light</item>
+        <item name="colorBackgroundFloating">@color/dialog_surface_light</item>
+        <item name="android:colorBackground">@color/dialog_surface_light</item>
+        <item name="colorOnSurface">@color/dialog_text_primary_light</item>
+        <item name="android:textColorPrimary">@color/dialog_text_primary_light</item>
+        <item name="android:textColorSecondary">@color/dialog_text_secondary_light</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.App.BottomSheet.Rounded</item>
+    </style>
+
+    <style name="ShapeAppearance.App.BottomSheet.Rounded" parent="ShapeAppearance.MaterialComponents">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">20dp</item>
+        <item name="cornerSizeTopRight">20dp</item>
+    </style>
+
+    <!-- 设置菜单（PopupMenu）背景：与悬浮球（FAB）菜单一致的圆角卡片，按昼夜切换。
+         正确做法：覆盖主题的 popupMenuStyle，指向自定义 PopupMenu 样式，
+         再在样式里用 android:popupBackground（平台属性，API 11+）设置圆角卡片背景。
+         （popupMenuBackground 这个主题属性在 AppCompat/Material 中并不存在，会导致 AAPT 链接失败。） -->
+    <style name="ThemeOverlay.App.PopupMenu.Light" parent="ThemeOverlay.AppCompat.Light">
+        <item name="popupMenuStyle">@style/Widget.App.PopupMenu.Light</item>
+        <item name="android:popupMenuStyle">@style/Widget.App.PopupMenu.Light</item>
+        <!-- 全局 textPrimary 是白色；日间弹层是白底，必须在此显式覆盖成深色，否则白底白字 -->
+        <item name="android:textColor">@color/dialog_text_primary_light</item>
+        <item name="android:textColorPrimary">@color/dialog_text_primary_light</item>
+    </style>
+    <style name="ThemeOverlay.App.PopupMenu.Dark" parent="ThemeOverlay.AppCompat">
+        <item name="popupMenuStyle">@style/Widget.App.PopupMenu.Dark</item>
+        <item name="android:popupMenuStyle">@style/Widget.App.PopupMenu.Dark</item>
+    </style>
+    <style name="Widget.App.PopupMenu.Light" parent="Widget.AppCompat.PopupMenu">
+        <item name="android:popupBackground">@drawable/material_menu_bg</item>
+    </style>
+    <style name="Widget.App.PopupMenu.Dark" parent="Widget.AppCompat.PopupMenu">
+        <item name="android:popupBackground">@drawable/material_menu_bg_dark</item>
+    </style>
+
+    <!-- 收藏列表等自定义弹框正文用的轻量主题叠加：仅切换滚动条滑块颜色
+         （浅色玻璃=黑、深色玻璃=白）。用 ContextThemeWrapper 按昼夜 inflate 正文，
+         使 ListView 的 ?attr/scrollbarThumb 解析到对应 drawable。 -->
+    <style name="ThemeOverlay.App.FavDialog.Dark" parent="Theme.AppCompat.NoActionBar">
+        <item name="scrollbarThumb">@drawable/scrollbar_thumb_dark</item>
+    </style>
+    <style name="ThemeOverlay.App.FavDialog.Light" parent="Theme.AppCompat.NoActionBar">
+        <item name="scrollbarThumb">@drawable/scrollbar_thumb_light</item>
+    </style>
+
+</resources>

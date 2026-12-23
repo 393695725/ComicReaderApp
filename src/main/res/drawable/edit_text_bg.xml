@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 聚焦状态：蓝色描边，提示可输入 -->
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFF" />
+            <stroke android:width="2dp" android:color="#2196F3" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+    <!-- 默认状态：浅灰描边 -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFF" />
+            <stroke android:width="1dp" android:color="#D0D0D0" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+</selector>

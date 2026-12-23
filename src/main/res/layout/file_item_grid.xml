@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="160dp"
+              android:background="@color/cardBackground"
+              android:foreground="?android:attr/selectableItemBackground"
+              android:orientation="vertical"
+              android:padding="8dp">
+
+    <!-- 图片容器（长按/点击交给根布局统一处理，避免 MIUI 下 foreground 吞掉长按手势） -->
+    <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="100dp"
+            android:background="@color/imageBackground">
+
+        <RelativeLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+            <ImageView
+                    android:id="@+id/file_icon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_folder" />
+
+            <TextView
+                    android:id="@+id/file_type_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    android:background="@drawable/bg_file_label" />
+
+            <ImageView
+                    android:id="@+id/file_checkmark"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_checkmark_green"
+                    android:visibility="gone" />
+
+            <!-- PDF文件星形标记 -->
+            <ImageView
+                    android:id="@+id/pdf_star_mark"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_star_filled"
+                    android:visibility="gone"
+                    android:layout_alignParentTop="true"
+                    android:layout_alignParentLeft="true"
+                    android:layout_margin="2dp" />
+        </RelativeLayout>
+
+        <!-- 文件夹箭头 -->
+        <ImageView
+                android:id="@+id/file_arrow"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="bottom|right"
+                android:layout_margin="4dp"
+                android:contentDescription="@null"
+                android:src="@android:drawable/ic_media_next"
+                android:visibility="gone" />
+
+        <!-- 多选框：图片右上角，长按进入多选态后显示 -->
+        <ImageView
+                android:id="@+id/selection_checkbox"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="6dp"
+                android:contentDescription="@null"
+                android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 文件名 -->
+    <TextView
+            android:id="@+id/file_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="2"
+            android:singleLine="false"
+            android:textColor="@color/textPrimary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+</LinearLayout>

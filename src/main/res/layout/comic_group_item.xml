@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  分组卡片（宫格模式）：外观与 comic_item.xml 保持一致（同样的卡片圆角/3:4 封面/两行标题高度），
+  使分组与单本漫画在同一网格中整齐排列。差异：
+    - 封面为固定 2×2 四格拼贴（取组内最多 4 本漫画的封面，张数不足的格子留空），
+      拼贴内外的间隙都刻意留得比较宽，让四格小图彼此分开、不糊成一整块；
+    - 左上角只有「N 本」（分组内漫画数量）；原先这里还有一枚三横的「合集」角标图标，已移除；
+    - 右下角为收藏星标（与单本漫画卡片右下角同一位置）。
+  注意：本布局的 id 与 comic_item.xml 完全不同，ComicAdapter 按 viewType 分别取 view（各写各的绑定）。
+-->
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+                                   xmlns:app="http://schemas.android.com/apk/res-auto"
+                                   android:layout_width="match_parent"
+                                   android:layout_height="wrap_content"
+                                   android:layout_margin="0dp"
+                                   android:background="@color/cardBackground"
+                                   android:clickable="true"
+                                   android:focusable="true"
+                                   android:foreground="?attr/selectableItemBackground"
+                                   app:cardCornerRadius="18dp"
+                                   app:cardElevation="2dp"
+                                   app:cardUseCompatPadding="true">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+        <!-- 封面区：**固定 2×2 四格**缩略图拼贴（张数不足的格子留空，不放大、不合并）。
+             槽位分配由 ComicAdapter.bindGroupCovers 控制。
+             ★间隙有两处，都已调大：
+               - 外层 padding="6dp"  = 缩略图到**外框**的间隙；
+               - 每张图 margin="4dp"  = 小图**彼此之间**的间隙（相邻两个 margin 叠加 = 8dp）。
+             四张图的 margin 必须完全相同，否则两列宽度不等、拼贴会歪。
+             ★这里**故意不写 android:background**：紫色描边（bg_group_cover_frame）改由
+             bindGroupCovers 在封面路径就绪时才 setBackgroundResource 挂上，
+             避免「背景随 inflate 立刻画出来、4 张小图却要等后台解析才填上」——
+             那会让刷新书架时先闪一个空紫框。详见 bindGroupCovers 里的说明。 -->
+        <LinearLayout
+                android:id="@+id/group_cover_grid"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:orientation="vertical"
+                android:padding="6dp"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintDimensionRatio="3:4">
+
+            <LinearLayout
+                    android:id="@+id/group_cover_row1"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                <ImageView
+                        android:id="@+id/group_cover_1"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_margin="4dp"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:src="@android:drawable/ic_menu_gallery" />
+
+                <ImageView
+                        android:id="@+id/group_cover_2"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_margin="4dp"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:src="@android:drawable/ic_menu_gallery" />
+            </LinearLayout>
+
+            <LinearLayout
+                    android:id="@+id/group_cover_row2"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                <ImageView
+                        android:id="@+id/group_cover_3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_margin="4dp"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:src="@android:drawable/ic_menu_gallery" />
+
+                <ImageView
+                        android:id="@+id/group_cover_4"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_margin="4dp"
+                        android:layout_weight="1"
+                        android:scaleType="centerCrop"
+                        android:src="@android:drawable/ic_menu_gallery" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 左上角：分组内漫画数量（「N 本」）。
+             ★原先这里还有一枚「合集」角标图标（三横的 ic_bookshelves），已按需求移除 ——
+               分组卡片与单本漫画本来就能一眼区分（这里固定四格拼贴），不再需要额外图标占位。 -->
+        <TextView
+                android:id="@+id/group_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_margin="10dp"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="1dp"
+                android:background="#80000000"
+                android:textColor="@color/white"
+                android:textSize="10sp"
+                android:gravity="center"
+                android:fontFamily="sans-serif-medium"
+                app:layout_constraintTop_toTopOf="@id/group_cover_grid"
+                app:layout_constraintStart_toStartOf="@id/group_cover_grid" />
+
+        <!-- 右下角：收藏星标（与单本漫画卡片右下角的星标同位置，便于形成统一的肌肉记忆） -->
+        <ImageView
+                android:id="@+id/favorite_button"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_margin="4dp"
+                android:padding="4dp"
+                android:background="#80000000"
+                android:src="@drawable/ic_star_empty"
+                android:contentDescription="收藏分组"
+                android:clickable="true"
+                android:focusable="true"
+                app:layout_constraintBottom_toBottomOf="@id/group_cover_grid"
+                app:layout_constraintEnd_toEndOf="@id/group_cover_grid" />
+
+        <TextView
+                android:id="@+id/group_label"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:padding="4dp"
+                android:textColor="@color/textPrimary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_horizontal|center_vertical"
+                app:layout_constraintTop_toBottomOf="@id/group_cover_grid"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+</androidx.cardview.widget.CardView>

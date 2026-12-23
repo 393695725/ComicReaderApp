@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <!-- 书形封面：左侧书脊 + 页面线，右侧圆角；背景色由适配器按书名动态绘制 -->
+    <FrameLayout
+        android:id="@+id/ebook_cover"
+        android:layout_width="match_parent"
+        android:layout_height="170dp"
+        android:foreground="?attr/selectableItemBackground">
+
+        <!-- 书脊（左侧暗带，模拟装订边） -->
+        <View
+            android:id="@+id/ebook_cover_spine"
+            android:layout_width="16dp"
+            android:layout_height="match_parent"
+            android:background="#33000000" />
+
+        <!-- 页面高光线（书脊右侧一条细亮线，模拟书页） -->
+        <View
+            android:id="@+id/ebook_cover_pageline"
+            android:layout_width="2dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="16dp"
+            android:background="#22FFFFFF" />
+
+        <!-- 文件名写在封面上 -->
+        <TextView
+            android:id="@+id/ebook_cover_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="22dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="12dp"
+            android:ellipsize="end"
+            android:gravity="start"
+            android:maxLines="5"
+            android:shadowColor="#000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="3"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- 左下角：阅读进度。贴住封面左缘（压过 16dp 书脊与 2dp 页面高光线），
+             底边与右下角星标同一条 4dp 内边距；实测封面 ≈84dp 时，
+             标签占 4~34dp（"100%" 也才到 40dp）、星标从 48dp 起 —— 两者留有间隔不会重合 -->
+        <TextView
+            android:id="@+id/ebook_item_progress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_marginStart="4dp"
+            android:layout_marginBottom="4dp"
+            android:background="@color/colorAccent"
+            android:fontFamily="sans-serif-medium"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="1dp"
+            android:text="0%"
+            android:textColor="@color/white"
+            android:textSize="11sp" />
+
+        <!-- 右下角：收藏星标（与分组卡片/漫画卡片同一套语义：普通态可点切换、多选态禁用） -->
+        <ImageView
+            android:id="@+id/favorite_button"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="4dp"
+            android:background="#80000000"
+            android:clickable="true"
+            android:contentDescription="收藏"
+            android:focusable="true"
+            android:padding="4dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_star_empty" />
+
+        <!-- 多选选中标记（默认隐藏） -->
+        <TextView
+            android:id="@+id/ebook_item_check"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="4dp"
+            android:background="@drawable/ebook_check_bg"
+            android:gravity="center"
+            android:text="✓"
+            android:textColor="@color/white"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/ebook_item_sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:focusable="true"
+        android:scrollHorizontally="true"
+        android:textColor="@color/textSecondary"
+        android:textSize="11sp" />
+</LinearLayout>

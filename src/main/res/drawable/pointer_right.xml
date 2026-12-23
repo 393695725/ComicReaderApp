@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="1784dp"
+    android:height="1180dp"
+    android:viewportWidth="1784"
+    android:viewportHeight="1180">
+
+    <!-- 圆角矩形背景（蓝色） -->
+    <path
+        android:pathData="M118,0 L1666,0 A118,118 0,0,1 1784,118 L1784,1062 A118,118 0,0,1 1666,1180 L118,1180 A118,118 0,0,1 0,1062 L0,118 A118,118 0,0,1 118,0 Z"
+        android:fillColor="#2196F3" />
+
+    <!-- 右双箭头 -->
+    <path
+        android:pathData="M404,200 L764,560 L404,920 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M1084,200 L1444,560 L1084,920 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

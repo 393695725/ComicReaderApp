@@ -1,0 +1,616 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  阅读设置面板（从底部滑出的覆盖层）。
+  配色口径：淡绿底 + 深字，与听书面板 / 书签 / 搜索 / 阅读时间弹框同一套（见 panelBg()）。
+  这里写的是日间兜底值；三档主题（日间淡绿 / 护眼略深绿 / 夜间墨绿）由
+  EbookReaderActivity.applySettingsPanelTheme() 在露脸前统一重刷，
+  所以布局里的 textColor 不要再写 @color/white —— 浅底白字等于隐形。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/ebook_panel_bg"
+    android:visibility="gone"
+    android:paddingBottom="20dp">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <!-- 顶部拖拽手柄 -->
+            <View
+                android:id="@+id/ebook_panel_grip"
+                android:layout_width="40dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/grip" />
+
+            <!-- 字号 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_font_size"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_fontsize"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:max="20"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+            </LinearLayout>
+
+            <!-- 行距 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_line_spacing"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_linespacing"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:max="10"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+            </LinearLayout>
+
+            <!-- 段距 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_paragraph_spacing"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_paraspacing"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:max="20"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+            </LinearLayout>
+
+            <!-- 首行缩进 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_first_indent"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_indent"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:max="8"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+            </LinearLayout>
+
+            <!-- 页边距 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_margin"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_margin"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:max="40"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+            </LinearLayout>
+
+            <!-- 顶部位置：补偿系统状态栏遮挡（0=贴顶，正值把正文整体下移） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_top_offset"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_top_offset"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="8dp"
+                    android:max="120"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+
+                <TextView
+                    android:id="@+id/ebook_top_offset_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="44dp"
+                    android:gravity="end"
+                    android:text="0dp"
+                    android:textColor="#2E3B2E"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- 字体 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_font_type"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <LinearLayout
+                    android:id="@+id/ebook_seg_font"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:background="@drawable/seg_group_bg"
+                    android:layout_marginStart="12dp">
+
+                    <Button
+                        android:id="@+id/ebook_font_sans"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_font_sans"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/ebook_font_serif"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_font_serif"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/ebook_font_kai"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_font_kai"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 主题 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_theme"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <LinearLayout
+                    android:id="@+id/ebook_seg_theme"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:background="@drawable/seg_group_bg"
+                    android:layout_marginStart="12dp">
+
+                    <Button
+                        android:id="@+id/ebook_theme_day"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/ebook_theme_day"
+                        android:textColor="#2E3B2E"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/ebook_theme_night"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/ebook_theme_night"
+                        android:textColor="#2E3B2E"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/ebook_theme_eye"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/ebook_theme_eye"
+                        android:textColor="#2E3B2E"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 翻页模式 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_page_mode"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <LinearLayout
+                    android:id="@+id/ebook_seg_pagemode"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:background="@drawable/seg_group_bg"
+                    android:layout_marginStart="12dp">
+
+                    <Button
+                        android:id="@+id/ebook_mode_scroll_rb"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_mode_scroll"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/ebook_mode_page_rb"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_mode_page"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 点击翻页（仅分页模式生效） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_tap_page_turn"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <LinearLayout
+                    android:id="@+id/ebook_seg_tap"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:background="@drawable/seg_group_bg"
+                    android:layout_marginStart="12dp">
+
+                    <Button
+                        android:id="@+id/ebook_tap_full"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/ebook_tap_full"
+                        android:textColor="#2E3B2E"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/ebook_tap_lr"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/ebook_tap_lr"
+                        android:textColor="#2E3B2E"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/ebook_tap_off"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/ebook_tap_off"
+                        android:textColor="#2E3B2E"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 对齐 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_align"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <LinearLayout
+                    android:id="@+id/ebook_seg_align"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:background="@drawable/seg_group_bg"
+                    android:layout_marginStart="12dp">
+
+                    <Button
+                        android:id="@+id/ebook_align_left_rb"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_align_left"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/ebook_align_justify_rb"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_align_justify"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/ebook_align_right_rb"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="@string/ebook_align_right"
+                        android:textColor="#2E3B2E"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 亮度（进度条 + 跟随系统开关 同一行） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_brightness"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_brightness"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:max="100"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/ebook_switch_brightness_follow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ebook_brightness_follow"
+                    android:textColor="#2E3B2E"
+                    android:textSize="13sp"
+                    app:thumbTint="@color/ebook_switch_thumb"
+                    app:trackTint="@color/ebook_switch_track" />
+            </LinearLayout>
+
+            <!-- 屏幕常亮 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/ebook_keep_screen"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/ebook_switch_keep"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    app:thumbTint="@color/ebook_switch_thumb"
+                    app:trackTint="@color/ebook_switch_track" />
+            </LinearLayout>
+
+            <!-- 自动滚屏速度（分页模式=每页停留秒数；连续滚动模式=自动滚屏像素速度；两者共用此设置） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="56dp"
+                    android:text="@string/ebook_auto_scroll_speed"
+                    android:textColor="#2E3B2E"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/ebook_seek_autoscroll_speed"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="8dp"
+                    android:max="19"
+                    android:progressTint="#4CAF50"
+                    android:thumbTint="#2E7D32" />
+
+                <TextView
+                    android:id="@+id/ebook_auto_speed_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="44dp"
+                    android:gravity="end"
+                    android:text="3s/页"
+                    android:textColor="#2E3B2E"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- 拖拽滑块时显示的数值气泡（覆盖在面板之上，跟随滑块移动） -->
+    <TextView
+        android:id="@+id/ebook_seek_bubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        android:background="@drawable/ebook_bubble_bg"
+        android:textColor="#2E3B2E"
+        android:textSize="12sp"
+        android:gravity="center"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp" />
+</FrameLayout>

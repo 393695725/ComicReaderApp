@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  分组封面拼贴的「外框」（宫格模式）：圆角 + 彩色描边，中间留空（透明）让卡片底色透出来当拼贴的间隔。
+  用途：分组缩略图是一块 2×2 拼贴，加一圈彩色边框后与「单本漫画」的整块封面在书架上一眼可辨。
+  填充透明而非写死颜色：宫格卡片底色随昼夜/主题变化，透明才能自动跟随（列表模式同理跟随行底色）。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+       android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+    <stroke
+            android:width="2dp"
+            android:color="@color/group_frame_stroke" />
+    <corners android:radius="14dp" />
+</shape>

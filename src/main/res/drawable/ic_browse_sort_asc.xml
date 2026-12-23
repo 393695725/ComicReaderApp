@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  浏览模式排序按钮：正序（新→旧 / 大→小 / 名称正序）。
+  三条递减横线 + 右侧一个朝右三角，三角停在顶部表示正序；
+  与 ic_browse_sort_desc 成对，颜色由代码按昼夜 tint。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,5h12v2H3z M3,11h9v2H3z M3,17h6v2H3z M16,3L22,6L16,9z" />
+</vector>

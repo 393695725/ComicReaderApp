@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 列表竖向滚动条滑块 drawable，随昼夜主题切换（浅色=黑、深色=白） -->
+    <attr name="scrollbarThumb" format="reference" />
+</resources>

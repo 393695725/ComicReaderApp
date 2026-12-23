@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="120dp"
+              android:layout_height="70dp"
+              android:orientation="vertical"
+              android:padding="4dp"
+              android:background="@drawable/dashed_border_white">
+
+    <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+        <!-- 图标容器 -->
+        <FrameLayout
+                android:id="@+id/shelf_icon_container"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_centerVertical="true"
+                android:layout_marginLeft="4dp">
+
+            <!-- 书架图标 -->
+            <ImageView
+                    android:id="@+id/shelf_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_folder"
+                    android:tint="#4CAF50" />
+
+            <!-- 收藏按钮 -->
+            <ImageView
+                    android:id="@+id/favorite_button"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_star_empty"
+                    android:clickable="true"
+                    android:focusable="true" />
+        </FrameLayout>
+
+        <!-- 书架信息 -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_centerVertical="true"
+                android:layout_toRightOf="@id/shelf_icon_container"
+                android:layout_marginLeft="0dp"
+                android:layout_marginRight="0dp"
+                android:orientation="vertical">
+
+            <TextView
+                    android:id="@+id/shelf_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="书架名称"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFF"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
+
+            <TextView
+                    android:id="@+id/shelf_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="0 本漫画"
+                    android:textSize="12sp"
+                    android:textColor="#CCCCCC" />
+        </LinearLayout>
+
+    </RelativeLayout>
+
+</LinearLayout>
