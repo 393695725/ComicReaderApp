@@ -26,6 +26,7 @@ import android.app.Dialog;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.ContextCompat;
 import java.io.File;
 import android.graphics.Bitmap;
@@ -366,8 +367,8 @@ public class ReaderActivity extends AppCompatActivity {
     /** 页码行「显示/隐藏对比窗」按钮（顶部/底部页码行各一个，位于预览缩略图左侧）。 */
     private ImageButton compareToggleButton;
     private ImageButton compareToggleButtonBottom;
-    /** 对比悬浮窗是否被用户手动隐藏（只收起窗口，保留空态/对比态；再点按钮恢复显示）。 */
-    private boolean compareWindowHidden = false;
+    /** 对比悬浮窗是否被收起（只收起窗口，保留空态/对比态；默认收起，点页码行切换按钮才显示）。 */
+    private boolean compareWindowHidden = true;
     /** 对比悬浮窗是否已被用户拖动过（或已恢复保存位置）：拖过之后不再让 topMargin 校正覆盖用户位置。 */
     private boolean compareWindowDragged = false;
     /** 对比悬浮窗位置恢复用的常驻 layout 监听（只注册一次；尺寸就绪/变化时把窗口贴回保存的归一化中心）。 */
@@ -378,10 +379,6 @@ public class ReaderActivity extends AppCompatActivity {
     private float compareWindowScaleY = COMPARE_WINDOW_MIN_SCALE;
     /** 是否正在边框拖拽缩放：期间位置由手势自己控制，常驻 layout 监听不要插手（否则每帧被旧中心拽回去）。 */
     private boolean compareResizeInProgress = false;
-    /** 「阅读对比」功能总开关（默认关闭，持久化在 ComicStorage；关闭时对比窗与页码行切换按钮整体隐藏）。 */
-    private boolean compareFeatureEnabled = false;
-    /** 设置菜单里的「阅读对比」开关按钮（开启/关闭）。 */
-    private Button compareFeatureSwitchButton;
     /** 拖动判定阈值（像素）。 */
     private int compareDragSlop = 0;
     /** 「选择对比漫画」目录浏览对话框及其扫描器/适配器（打开期间存在，关闭即清理）。 */
@@ -389,6 +386,10 @@ public class ReaderActivity extends AppCompatActivity {
     private BrowseScanner comparePickerScanner;
     private BrowseAdapter comparePickerAdapter;
     private File comparePickerCurrentDir;
+    /** 选择对比漫画界面的排序方式（与首页浏览模式共用同一组持久化偏好）。 */
+    private int comparePickerSortMode = BrowseScanner.SORT_NAME;
+    /** 选择对比漫画界面的排序方向：true=正序 / false=倒序。 */
+    private boolean comparePickerSortAsc = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -552,7 +553,6 @@ public class ReaderActivity extends AppCompatActivity {
         compareWindowClose = findViewById(R.id.compare_window_close);
         compareToggleButton = findViewById(R.id.compare_toggle_button);
         compareToggleButtonBottom = findViewById(R.id.compare_toggle_button_bottom);
-        compareFeatureSwitchButton = findViewById(R.id.compare_feature_switch_button);
         compareDragSlop = ViewConfiguration.get(this).getScaledTouchSlop();
 
         // 初始化图片位置，将图片向上移动
@@ -594,12 +594,11 @@ public class ReaderActivity extends AppCompatActivity {
             thumbnailButton.setVisibility(View.VISIBLE);
             thumbnailButtonBottom.setVisibility(View.VISIBLE);
         }
-        // 页码行显示/隐藏对比窗按钮：绑事件；显隐由「阅读对比」开关统一决定（setupCompareWindow → applyCompareFeatureState）
+        // 页码行显示/隐藏对比窗按钮：绑事件（显隐由 applyCompareFeatureState 统一决定：电子书整体隐藏）
         setupCompareToggleButtons();
 
-        // 初始化「阅读对比」（默认关闭；开启后：右上角悬浮窗可见，带 EXTRA_COMPARE_PATH 进来则直接进对比态）
+        // 初始化「阅读对比」：绑事件 + 对比窗默认收起（带 EXTRA_COMPARE_PATH 进来则直接进对比态且可见）
         setupCompareWindow();
-        setupCompareFeatureSwitch();
 
         // 记录进入阅读器时所属的原始书架（续读/书架进入都会带上），供返回后定位
         sourceShelfId = getIntent().getStringExtra(EXTRA_SOURCE_SHELF_ID);
@@ -2612,7 +2611,6 @@ public class ReaderActivity extends AppCompatActivity {
         comparePickerCurrentDir = null;
         compareToggleButton = null;
         compareToggleButtonBottom = null;
-        compareFeatureSwitchButton = null;
         if (compareWindow != null && comparePositionLayoutListener != null) {
             compareWindow.removeOnLayoutChangeListener(comparePositionLayoutListener);
         }
@@ -3078,9 +3076,6 @@ public class ReaderActivity extends AppCompatActivity {
         // 边界翻页提示上下章：单按钮开关状态同步（沿用原「自动旋转」单按钮的样式）
         applySegState(autoNextChapterButton, autoNextChapterEnabled);
         autoNextChapterButton.setText(autoNextChapterEnabled ? "开启" : "关闭");
-
-        // 阅读对比功能开关（默认关闭）：与 compareFeatureEnabled 同步
-        updateCompareFeatureSwitchUi();
 
         // 旋转：自动 / 关闭 / 手动 —— 三选一高亮，当前档位置亮、其余置灰
         if (rotateAutoButton != null && rotateOffButton != null && rotateManualButton != null) {
@@ -7081,22 +7076,21 @@ public class ReaderActivity extends AppCompatActivity {
     // ==================== 阅读对比（漫画对比）悬浮窗 ====================
 
     /**
-     * 初始化「阅读对比」：绑事件 + 按功能开关与继承参数决定初始状态。
+     * 初始化「阅读对比」：绑事件 + 按继承参数决定初始状态。
      *
-     * <p><b>默认关闭</b>（{@link ComicStorage#loadCompareEnabled()} 默认 false）：关闭时对比悬浮窗与页码行
-     * 两个切换按钮整体 GONE，对比相关交互全部不生效；在设置菜单「阅读对比」里开启后立即可用。</p>
+     * <p>对比悬浮窗默认收起（{@link #compareWindowHidden} 默认 true）：打开漫画只看得到页码行上的
+     * 半透明切换按钮，点一下才显示悬浮窗（空态图标 → 点窗口选另一本漫画）。</p>
      *
-     * <p>仅漫画（图片漫画目录 / PDF）可用；电子书（{@code isEbook()}，EPUB/MOBI）即使开启也整体隐藏。
+     * <p>仅漫画（图片漫画目录 / PDF）可用；电子书（{@code isEbook()}，EPUB/MOBI）整体隐藏。
      * 若本次启动携带 {@link #EXTRA_COMPARE_PATH}（由「主画面 ↔ 悬浮窗互换」产生）且与当前漫画
-     * 不同，则直接进入对比态 —— 那本漫画的阅读进度已在切换前落盘，这里读到的就是「刚才那一页」。</p>
+     * 不同，则直接进入对比态并显示对比窗 —— 那本漫画的阅读进度已在切换前落盘，
+     * 这里读到的就是「刚才那一页」。</p>
      */
     private void setupCompareWindow() {
         if (compareWindow == null) {
             // 布局里没有这个窗口（兜底）：放弃该功能，不影响正常阅读
             return;
         }
-        // 读取功能开关（默认关闭）；显隐与对比状态统一交给 applyCompareFeatureState 处理
-        compareFeatureEnabled = (comicStorage != null) && comicStorage.loadCompareEnabled();
         // 加载并应用对比悬浮窗宽高比例（各自 1~2 倍）：冷启动、互换重建、重启后保持上次大小
         compareWindowScaleX = (comicStorage != null)
                 ? comicStorage.loadCompareWindowScaleX() : COMPARE_WINDOW_MIN_SCALE;
@@ -7113,7 +7107,7 @@ public class ReaderActivity extends AppCompatActivity {
                 compareWindowClose.setOnClickListener(v -> exitCompareState());
             }
         }
-        applyCompareFeatureState(true);
+        applyCompareFeatureState();
     }
 
     /**
@@ -7126,7 +7120,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (compareWindow == null) {
             return;
         }
-        if (comic == null || comic.isEbook() || !compareFeatureEnabled) {
+        if (comic == null || comic.isEbook()) {
             compareWindow.setVisibility(View.GONE);
             return;
         }
@@ -7156,7 +7150,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (compareWindow == null) {
             return;
         }
-        if (comic == null || comic.isEbook() || !compareFeatureEnabled) {
+        if (comic == null || comic.isEbook()) {
             compareWindow.setVisibility(View.GONE);
             return;
         }
@@ -7169,6 +7163,8 @@ public class ReaderActivity extends AppCompatActivity {
         if (compareWindowClose != null) {
             compareWindowClose.setVisibility(View.VISIBLE);
         }
+        // 进入对比态：对比窗必须可见（用户之前可能点切换按钮把它收起过）
+        compareWindowHidden = false;
         applyCompareWindowVisibility();
         loadCompareThumbnail(path, generation);
     }
@@ -7223,7 +7219,6 @@ public class ReaderActivity extends AppCompatActivity {
 
     /** 悬浮窗点击：空态 → 选另一本漫画；对比态 → 主画面与悬浮窗互换 */
     private void onCompareWindowClicked() {
-        if (!compareFeatureEnabled) return;
         if (compareComicPath == null || compareComicPath.isEmpty()) {
             chooseCompareComic();
         } else {
@@ -7237,7 +7232,6 @@ public class ReaderActivity extends AppCompatActivity {
      * 不再弹只列标题的列表；电子书文件不参与对比，当前正在阅读的这本不能选。
      */
     private void chooseCompareComic() {
-        if (!compareFeatureEnabled) return;
         if (comparePickerDialog != null && comparePickerDialog.isShowing()) {
             return;
         }
@@ -7247,6 +7241,9 @@ public class ReaderActivity extends AppCompatActivity {
             return;
         }
         final boolean dark = isDarkMode;
+        // 排序偏好与首页浏览模式共用同一组持久化键（默认：名称 + 正序）
+        comparePickerSortMode = comicStorage.loadBrowseSortMode();
+        comparePickerSortAsc = comicStorage.loadBrowseSortAsc();
         // 底部抽屉：与首页「所有书架 / 移动到书架」弹出窗同款 Material BottomSheet 样式
         // —— 贴底升起、左右两边占满、顶部 20dp 大圆角、顶部拖拽手柄、主题跟随昼夜。
         final BottomSheetDialog dialog = MaterialDialogs.bottomSheet(this, dark);
@@ -7320,7 +7317,12 @@ public class ReaderActivity extends AppCompatActivity {
         TextView pathView = dialog.findViewById(R.id.browse_path);
         TextView statsView = dialog.findViewById(R.id.browse_stats);
         TextView emptyView = dialog.findViewById(R.id.browse_empty);
-        if (sortButton != null) sortButton.setVisibility(View.GONE);
+        if (sortButton != null) {
+            // 排序按钮与首页浏览模式同款：点击弹出排序菜单，排序立即重扫当前目录
+            sortButton.setVisibility(View.VISIBLE);
+            sortButton.setOnClickListener(v -> showComparePickerSortMenu(dialog, v));
+            updateComparePickerSortIcon(sortButton);
+        }
 
         if (dirNameView != null) dirNameView.setTextColor(primary);
         if (pathView != null) pathView.setTextColor(secondary);
@@ -7369,6 +7371,14 @@ public class ReaderActivity extends AppCompatActivity {
                 comparePickerScanner = null;
                 comparePickerAdapter = null;
                 comparePickerCurrentDir = null;
+            }
+        });
+        // 系统返回（返回键 / 全面屏边缘左右滑返回）：先退回上一级目录，已在根目录才关闭抽屉
+        dialog.getOnBackPressedDispatcher().addCallback(new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (comparePickerDialog != dialog) return;
+                handleComparePickerBack(dialog);
             }
         });
         dialog.show();
@@ -7432,8 +7442,8 @@ public class ReaderActivity extends AppCompatActivity {
         if (loading != null) loading.setVisibility(View.VISIBLE);
         if (empty != null) empty.setVisibility(View.GONE);
         updateComparePickerHeader(dialog, dir, -1, -1);
-        comparePickerScanner.scan(dir, BrowseScanner.SORT_NAME, true, BrowseScanner.MODE_COMIC,
-                result -> onComparePickerScanned(dialog, result));
+        comparePickerScanner.scan(dir, comparePickerSortMode, comparePickerSortAsc,
+                BrowseScanner.MODE_COMIC, result -> onComparePickerScanned(dialog, result));
     }
 
     private void updateComparePickerHeader(Dialog dialog, File dir, int folderCount, int comicCount) {
@@ -7517,6 +7527,130 @@ public class ReaderActivity extends AppCompatActivity {
         scanComparePickerDir(parent, dialog);
     }
 
+    /**
+     * 「选择对比漫画」抽屉的系统返回处理：有可读父目录就退回上一级目录（与 ↑ 按钮等效），
+     * 已在根目录（或父目录不可读）才关闭抽屉 —— 否则用户没有别的办法退出抽屉。
+     */
+    private void handleComparePickerBack(Dialog dialog) {
+        if (dialog == null || !dialog.isShowing()) return;
+        File cur = comparePickerCurrentDir;
+        if (cur == null) {
+            // 目录未知（刚 show、首扫还没回）：没法退回上一级，直接关抽屉，不要吞掉返回键
+            dialog.dismiss();
+            return;
+        }
+        File parent = cur.getParentFile();
+        if (parent != null && parent.isDirectory() && parent.canRead()) {
+            scanComparePickerDir(parent, dialog);
+            return;
+        }
+        dialog.dismiss();
+    }
+
+    /**
+     * 选择对比漫画界面顶栏排序按钮的图标：正序 / 倒序各一枚（三角位置不同），
+     * 矢量是纯白，浅色底上会消失，所以每次换图都按当前昼夜重新着色。
+     */
+    private void updateComparePickerSortIcon(View sortButton) {
+        if (!(sortButton instanceof ImageView)) return;
+        int primary = ContextCompat.getColor(this,
+                isDarkMode ? android.R.color.white : android.R.color.black);
+        ImageView icon = (ImageView) sortButton;
+        icon.setImageResource(comparePickerSortAsc
+                ? R.drawable.ic_browse_sort_asc : R.drawable.ic_browse_sort_desc);
+        icon.setColorFilter(primary, PorterDuff.Mode.SRC_IN);
+    }
+
+    /**
+     * 选择对比漫画界面的排序菜单：与首页浏览模式同款 —— 三个选项（时间 / 名称 / 大小），
+     * 当前项文字高亮加粗 + 右侧正序 ↑ / 倒序 ↓ 图标；点当前项切正倒序，点其它项换方式并回正序，
+     * 排序结果立即落盘并重扫当前目录。
+     *
+     * <p>Context 用 {@code dialog.getContext()} 创建，只为与 Dialog 保持同一套 Context
+     * （{@code MaterialDialogs.bottomSheet(this, dark)} 传进去的就是 Activity，这里拿到的仍是它）。
+     * 真正决定弹窗挂在哪个窗口的是 anchor：PopupWindow 的 token 取自 anchor 所在窗口
+     * （{@code anchor.getApplicationWindowToken()}），anchor 是抽屉里的排序按钮，归属 Dialog 窗口，
+     * 所以菜单能正常覆盖在抽屉之上；不要换成 Activity 里的视图作 anchor，否则会被抽屉盖住。</p>
+     */
+    private void showComparePickerSortMenu(final Dialog dialog, View anchor) {
+        if (dialog == null || anchor == null) return;
+        final boolean dark = isDarkMode;
+        final int[] modes = {
+                BrowseScanner.SORT_TIME, BrowseScanner.SORT_NAME, BrowseScanner.SORT_SIZE
+        };
+        final String[] labels = {
+                getString(R.string.sort_time), getString(R.string.sort_name), getString(R.string.sort_size)
+        };
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(
+                dialog.getContext(), R.layout.popup_scope_item, R.id.text, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View row = super.getView(position, convertView, parent);
+                TextView tv = row.findViewById(R.id.text);
+                ImageView icon = row.findViewById(R.id.sort_icon);
+                if (modes[position] == comparePickerSortMode) {
+                    tv.setTextColor(ContextCompat.getColor(dialog.getContext(), R.color.colorAccent));
+                    tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);
+                    // 只有当前项带方向图标：正序 ↑ / 倒序 ↓（复用 convertView 时也重新设一遍）
+                    icon.setImageResource(comparePickerSortAsc
+                            ? R.drawable.ic_sort_asc : R.drawable.ic_sort_desc);
+                    icon.setVisibility(View.VISIBLE);
+                } else {
+                    tv.setTextColor(ContextCompat.getColor(dialog.getContext(),
+                            dark ? android.R.color.white : android.R.color.black));
+                    tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.NORMAL);
+                    icon.setVisibility(View.GONE);
+                }
+                return row;
+            }
+        };
+
+        ListPopupWindow popup = new ListPopupWindow(dialog.getContext());
+        popup.setAnchorView(anchor);
+        popup.setDropDownGravity(Gravity.END);
+        popup.setModal(true);
+        popup.setBackgroundDrawable(ContextCompat.getDrawable(dialog.getContext(),
+                dark ? R.drawable.material_menu_bg_dark : R.drawable.material_menu_bg));
+        popup.setAdapter(adapter);
+
+        // 按最宽项测量内容宽度，限制不超过屏幕宽度的一半（与首页浏览 / 文件浏览器同一套算法）
+        float density = getResources().getDisplayMetrics().density;
+        float scaled = getResources().getDisplayMetrics().scaledDensity;
+        int hPad = (int) (14 * density * 2);
+        int iconSpace = (int) ((18 + 6) * density);
+        android.text.TextPaint paint = new android.text.TextPaint();
+        paint.setTextSize(16 * scaled);
+        int textMax = 0;
+        for (int i = 0; i < labels.length; i++) {
+            int w = (int) Math.ceil(paint.measureText(labels[i]));
+            if (modes[i] == comparePickerSortMode) w += iconSpace;
+            textMax = Math.max(textMax, w);
+        }
+        popup.setContentWidth(Math.min(textMax + hPad,
+                getResources().getDisplayMetrics().widthPixels / 2));
+
+        popup.setOnItemClickListener((parent, view, position, id) -> {
+            popup.dismiss();
+            int mode = modes[position];
+            if (mode == comparePickerSortMode) {
+                comparePickerSortAsc = !comparePickerSortAsc; // 再点当前排序方式：正序 ⇄ 倒序
+            } else {
+                comparePickerSortMode = mode;
+                comparePickerSortAsc = true;                  // 换排序方式：回到该方式的默认顺序
+            }
+            if (comicStorage != null) {
+                comicStorage.saveBrowseSortMode(comparePickerSortMode);
+                comicStorage.saveBrowseSortAsc(comparePickerSortAsc);
+            }
+            // 排序按钮的方向图标立刻跟随正序/倒序变化
+            updateComparePickerSortIcon(dialog.findViewById(R.id.browse_sort_button));
+            File dir = comparePickerCurrentDir;
+            if (dir != null) scanComparePickerDir(dir, dialog);
+        });
+        popup.show();
+    }
+
     private void onComparePickerEntryClicked(Dialog dialog, BrowseEntry entry) {
         if (dialog == null || !dialog.isShowing() || entry == null) return;
         if (entry.getType() == BrowseEntry.TYPE_FOLDER) {
@@ -7542,88 +7676,55 @@ public class ReaderActivity extends AppCompatActivity {
         enterCompareState(path);
     }
 
-    /** 设置菜单「阅读对比」开关：点击切换功能总开关（默认关闭） */
-    private void setupCompareFeatureSwitch() {
-        if (compareFeatureSwitchButton == null) return;
-        compareFeatureSwitchButton.setOnClickListener(v -> toggleCompareFeature());
-    }
-
-    /** 切换「阅读对比」功能开关：落盘 + 立即刷新悬浮窗/页码行按钮 + 轻提示 */
-    private void toggleCompareFeature() {
-        if (comicStorage == null) return;
-        compareFeatureEnabled = !compareFeatureEnabled;
-        comicStorage.saveCompareEnabled(compareFeatureEnabled);
-        compareWindowHidden = false;
-        if (!compareFeatureEnabled && comparePickerDialog != null) {
-            // 关闭功能时顺手收起还开着的「选择对比漫画」界面
-            try {
-                comparePickerDialog.dismiss();
-            } catch (Exception e) {
-                Log.e(TAG, "ReaderActivity: 关闭对比漫画选择界面失败", e);
-            }
-        }
-        applyCompareFeatureState(false);
-    }
-
-    /** 设置菜单「阅读对比」按钮文案/高亮与开关状态同步 */
-    private void updateCompareFeatureSwitchUi() {
-        if (compareFeatureSwitchButton == null) return;
-        applySegState(compareFeatureSwitchButton, compareFeatureEnabled);
-        compareFeatureSwitchButton.setText(compareFeatureEnabled ? "开启" : "关闭");
-    }
-
     /**
-     * 按「阅读对比」功能开关统一刷新：页码行两个切换按钮 + 右上角悬浮窗 + 对比状态。
+     * 按可用性刷新「阅读对比」：页码行两个切换按钮 + 右上角悬浮窗 + 对比状态。
      *
-     * @param initializeContent true=初始化（按 EXTRA_COMPARE_PATH 决定继承对比态或空态）；
-     *                          false=开关切换（保留当前对比对象，仅刷新显隐；关闭时清空对比态）
+     * <p>仅漫画（图片漫画目录 / PDF）可用；电子书（{@code isEbook()}）整体隐藏：两个切换按钮与对比
+     * 悬浮窗一并 GONE，对比态清空。</p>
+     *
+     * <p>打开漫画时对比悬浮窗默认收起（{@link #compareWindowHidden}）：只有用户点页码行的切换按钮
+     * 才显示；若本次启动携带 {@link #EXTRA_COMPARE_PATH}（由「主画面 ↔ 悬浮窗互换」产生）且与当前
+     * 漫画不同，则直接进入对比态且对比窗可见 —— 那本漫画的阅读进度已在切换前落盘，
+     * 这里读到的就是「刚才那一页」。</p>
      */
-    private void applyCompareFeatureState(boolean initializeContent) {
-        boolean canShow = compareFeatureEnabled && comic != null && !comic.isEbook();
+    private void applyCompareFeatureState() {
+        boolean canShow = comic != null && !comic.isEbook();
         int toggleVisibility = canShow ? View.VISIBLE : View.GONE;
         if (compareToggleButton != null) compareToggleButton.setVisibility(toggleVisibility);
         if (compareToggleButtonBottom != null) compareToggleButtonBottom.setVisibility(toggleVisibility);
-        // 电子书不提供阅读对比：设置菜单里的「阅读对比」整行开关一并隐藏，避免「点了开启却无效」
-        View compareFeatureRow = (compareFeatureSwitchButton == null) ? null : (View) compareFeatureSwitchButton.getParent();
-        if (compareFeatureRow != null) {
-            compareFeatureRow.setVisibility((comic != null && !comic.isEbook()) ? View.VISIBLE : View.GONE);
-        }
-        updateCompareFeatureSwitchUi();
         if (!canShow) {
-            // 关闭（或电子书）：清空对比态并隐藏悬浮窗，同时清掉在途缩略图请求
+            // 电子书（或没有漫画对象）：清空对比态并隐藏悬浮窗，同时清掉在途缩略图请求
             compareComicPath = null;
             compareComic = null;
             compareGeneration++;
             clearCompareThumbnailRequest();
             if (compareWindow != null) compareWindow.setVisibility(View.GONE);
-            // 按钮虽已 GONE，但隐藏状态可能已复位：同步一次 alpha，避免再开启时还半透明
+            // 按钮虽已 GONE，但隐藏状态可能已复位：同步一次 alpha，避免再显示时还半透明
             updateCompareToggleAppearance();
             return;
         }
-        if (initializeContent) {
-            String inheritedPath = null;
-            try {
-                inheritedPath = getIntent().getStringExtra(EXTRA_COMPARE_PATH);
-            } catch (Exception e) {
-                Log.e(TAG, "ReaderActivity: 读取对比漫画路径失败", e);
-            }
-            // 继承进来的对比漫画：文件/目录已不存在时按空态处理，不留一个无效对比态
-            if (inheritedPath != null && !inheritedPath.isEmpty()
-                    && !inheritedPath.equals(comic.getPath())
-                    && new File(inheritedPath).exists()) {
-                enterCompareState(inheritedPath);
-            } else {
-                showCompareEmptyState();
-            }
-        } else if (compareComicPath != null && !compareComicPath.isEmpty()) {
-            applyCompareWindowVisibility();
+        String inheritedPath = null;
+        try {
+            inheritedPath = getIntent().getStringExtra(EXTRA_COMPARE_PATH);
+        } catch (Exception e) {
+            Log.e(TAG, "ReaderActivity: 读取对比漫画路径失败", e);
+        }
+        // 继承进来的对比漫画：文件/目录已不存在时按空态处理，不留一个无效对比态
+        if (inheritedPath != null && !inheritedPath.isEmpty()
+                && !inheritedPath.equals(comic.getPath())
+                && new File(inheritedPath).exists()) {
+            // 互换重建：对比窗必须可见，否则互换后对比对象直接消失
+            compareWindowHidden = false;
+            enterCompareState(inheritedPath);
         } else {
+            // 打开漫画默认收起对比窗：只有用户点页码行的切换按钮才显示
+            compareWindowHidden = true;
             showCompareEmptyState();
         }
         // 顶边距兜底（无保存位置时按状态栏+操作栏纠正）+ 恢复已保存的悬浮窗位置（互换/重建后仍落在原处）
         updateCompareWindowTopMargin();
         restoreCompareWindowPosition();
-        // 开关切换时 compareWindowHidden 可能已被复位：这里把按钮的透明度同步回来
+        // 隐藏状态刚复位过：把按钮的透明度同步回来
         updateCompareToggleAppearance();
     }
 
@@ -7735,17 +7836,16 @@ public class ReaderActivity extends AppCompatActivity {
 
     /** 点击按钮：仅收起/恢复对比悬浮窗显示，不改变空态/对比态与对比对象 */
     private void toggleCompareWindowVisibility() {
-        if (!compareFeatureEnabled) return;
         if (comic == null || comic.isEbook() || compareWindow == null) return;
         compareWindowHidden = !compareWindowHidden;
         applyCompareWindowVisibility();
         updateCompareToggleAppearance();
     }
 
-    /** 对比窗是否该显示（电子书/无窗口恒隐藏；用户手动隐藏时也不显示） */
+    /** 对比窗是否该显示（电子书/无窗口恒隐藏；用户手动收起时也不显示） */
     private void applyCompareWindowVisibility() {
         if (compareWindow == null) return;
-        boolean show = compareFeatureEnabled && comic != null && !comic.isEbook() && !compareWindowHidden;
+        boolean show = comic != null && !comic.isEbook() && !compareWindowHidden;
         compareWindow.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
@@ -8155,7 +8255,6 @@ public class ReaderActivity extends AppCompatActivity {
      * 这样新悬浮窗显示的缩略图正好是「刚才看着的那一页」。</p>
      */
     private void swapMainAndCompare() {
-        if (!compareFeatureEnabled) return;
         if (comic == null) return;
         final String newMainPath = compareComicPath;
         final String oldMainPath = comic.getPath();
