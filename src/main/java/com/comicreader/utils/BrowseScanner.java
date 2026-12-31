@@ -1,5 +1,6 @@
 package com.comicreader.utils;
 
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -37,6 +38,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>子目录：有子目录 / 有 PDF / 有电子书 / 图片与其它文件混合 → <b>文件夹卡</b>；
  *       只有图片（无子目录无 PDF 无电子书）→ <b>漫画卡</b>（整目录算一本）；空目录或只含其它扩展名 → 不显示；</li>
  *   <li>当前目录直接的 PDF 文件 → 漫画卡（{@code isPdf} = true）；
+ *       .zip / .cbz 压缩包 → 漫画卡（{@code isZip} = true，点开自动解压阅读，
+ *       封面由 {@link #requestZipCover} 后台异步取包内首图）；
  *       EPUB / MOBI / AZW3 文件 → 漫画卡（{@code isEbook} = true，点击走电子书阅读器）；</li>
  *   <li>当前目录<b>直接</b>含图片时，额外在最前插一条「本目录漫画（N 张）」。</li>
  * </ul>
@@ -117,6 +120,8 @@ public class BrowseScanner {
         final long lastModified;
         final List<File> imageFiles;
         final List<File> pdfFiles;
+        /** .zip / .cbz 压缩包漫画（同时也计入 otherFileCount，避免「图片+zip」子目录被误判成单本漫画卡） */
+        final List<File> zipFiles;
         /** EPUB / MOBI / AZW3 / AZW（单独计，避免被当成「图片+其它」混合而误判） */
         final List<File> ebookFiles;
         /** TXT 文件（仅电子书浏览模式用；与漫画模式的文件分类互不干扰） */
@@ -130,12 +135,13 @@ public class BrowseScanner {
         final long sizeSum;
         final boolean readFailed;
 
-        Probe(long lastModified, List<File> imageFiles, List<File> pdfFiles, List<File> ebookFiles,
-              List<File> txtFiles, List<File> subDirs, int otherFileCount, int directItemCount,
-              long sizeSum, boolean readFailed) {
+        Probe(long lastModified, List<File> imageFiles, List<File> pdfFiles, List<File> zipFiles,
+              List<File> ebookFiles, List<File> txtFiles, List<File> subDirs, int otherFileCount,
+              int directItemCount, long sizeSum, boolean readFailed) {
             this.lastModified = lastModified;
             this.imageFiles = imageFiles;
             this.pdfFiles = pdfFiles;
+            this.zipFiles = zipFiles;
             this.ebookFiles = ebookFiles;
             this.txtFiles = txtFiles;
             this.subDirs = subDirs;
@@ -151,6 +157,10 @@ public class BrowseScanner {
 
         int pdfCount() {
             return pdfFiles.size();
+        }
+
+        int zipCount() {
+            return zipFiles.size();
         }
 
         int ebookCount() {
@@ -209,13 +219,15 @@ public class BrowseScanner {
         final boolean epub;
         final boolean mobi;
         final boolean txt;
+        final boolean zip;
         final long lastModified;
         final long size;
         final int itemCount;
         final String coverPath;
 
         ChildInfo(String name, String path, int type, boolean pdf, boolean epub, boolean mobi,
-                  boolean txt, long lastModified, long size, int itemCount, String coverPath) {
+                  boolean txt, boolean zip, long lastModified, long size, int itemCount,
+                  String coverPath) {
             this.name = name;
             this.path = path;
             this.type = type;
@@ -223,6 +235,7 @@ public class BrowseScanner {
             this.epub = epub;
             this.mobi = mobi;
             this.txt = txt;
+            this.zip = zip;
             this.lastModified = lastModified;
             this.size = size;
             this.itemCount = itemCount;
@@ -230,6 +243,7 @@ public class BrowseScanner {
         }
     }
 
+    private final Context appContext;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     /** 代际：切目录 / 退出浏览模式即自增，让在途结果作废 */
@@ -240,6 +254,15 @@ public class BrowseScanner {
     private final Map<String, List<String>> coverCache = new ConcurrentHashMap<>();
     /** 在途的封面请求（同一代、同一目录、同一张数只跑一次；跨代不合并，免得旧代把新代挡掉） */
     private final Set<String> coversInFlight = Collections.synchronizedSet(new HashSet<String>());
+
+    public BrowseScanner() {
+        this(null);
+    }
+
+    /** 传入 Application Context 以支持压缩包首图封面懒加载（不持有 Activity 引用） */
+    public BrowseScanner(Context context) {
+        this.appContext = (context != null) ? context.getApplicationContext() : null;
+    }
 
     // ==================== 目录扫描 ====================
 
@@ -330,6 +353,7 @@ public class BrowseScanner {
             entry.setEpub(child.epub);
             entry.setMobi(child.mobi);
             entry.setTxt(child.txt);
+            entry.setZip(child.zip);
             entry.setLastModified(child.lastModified);
             entry.setSize(child.size);
             entry.setItemCount(child.itemCount);
@@ -457,19 +481,27 @@ public class BrowseScanner {
                 continue;
             }
             children.add(new ChildInfo(sub.getName(), FileUtils.pathKey(sub), type, false,
-                    false, false, false, sub.lastModified(), sp.sizeSum, itemCount, coverPath));
+                    false, false, false, false, sub.lastModified(), sp.sizeSum, itemCount,
+                    coverPath));
         }
         for (File pdf : p.pdfFiles) {
             children.add(new ChildInfo(pdf.getName(), FileUtils.pathKey(pdf),
-                    BrowseEntry.TYPE_COMIC, true, false, false, false,
+                    BrowseEntry.TYPE_COMIC, true, false, false, false, false,
                     pdf.lastModified(), pdf.length(), 0, null));
+        }
+        // 当前目录直接的 .zip / .cbz：像 PDF 一样是一张漫画卡，封面延迟异步取包内首图，
+        // 绝不在扫描阶段解压整包
+        for (File zip : p.zipFiles) {
+            children.add(new ChildInfo(zip.getName(), FileUtils.pathKey(zip),
+                    BrowseEntry.TYPE_COMIC, false, false, false, false, true,
+                    zip.lastModified(), zip.length(), 0, null));
         }
         // 电子书直接列在当前目录里：EPUB / MOBI 各自带标记，Adapter 按类型给图标，
         // 点击走 EbookReaderActivity（不能塞给漫画阅读器）
         for (File ebook : p.ebookFiles) {
             boolean epub = FileUtils.isEpubFile(ebook.getName());
             children.add(new ChildInfo(ebook.getName(), FileUtils.pathKey(ebook),
-                    BrowseEntry.TYPE_COMIC, false, epub, !epub, false,
+                    BrowseEntry.TYPE_COMIC, false, epub, !epub, false, false,
                     ebook.lastModified(), ebook.length(), 0, null));
         }
         return new DirContent(p, children);
@@ -487,12 +519,12 @@ public class BrowseScanner {
             // 只往下探一层：子目录里有 TXT 或有更深的目录就当文件夹，让用户能继续往里走
             if (sp.txtCount() == 0 && sp.subDirCount() == 0) continue;
             children.add(new ChildInfo(sub.getName(), FileUtils.pathKey(sub),
-                    BrowseEntry.TYPE_FOLDER, false, false, false, false,
+                    BrowseEntry.TYPE_FOLDER, false, false, false, false, false,
                     sub.lastModified(), sp.sizeSum, sp.txtCount(), null));
         }
         for (File txt : p.txtFiles) {
             children.add(new ChildInfo(txt.getName(), FileUtils.pathKey(txt),
-                    BrowseEntry.TYPE_COMIC, false, false, false, true,
+                    BrowseEntry.TYPE_COMIC, false, false, false, true, false,
                     txt.lastModified(), txt.length(), 0, null));
         }
         return new DirContent(p, children);
@@ -510,10 +542,11 @@ public class BrowseScanner {
         if (files == null) {
             return new Probe(dir.lastModified(), new ArrayList<File>(), new ArrayList<File>(),
                     new ArrayList<File>(), new ArrayList<File>(), new ArrayList<File>(),
-                    0, 0, 0L, true);
+                    new ArrayList<File>(), 0, 0, 0L, true);
         }
         List<File> imageFiles = new ArrayList<>();
         List<File> pdfFiles = new ArrayList<>();
+        List<File> zipFiles = new ArrayList<>();
         List<File> ebookFiles = new ArrayList<>();
         List<File> txtFiles = new ArrayList<>();
         List<File> subDirs = new ArrayList<>();
@@ -537,6 +570,11 @@ public class BrowseScanner {
                 imageFiles.add(f);
             } else if (FileUtils.isPdfFile(name)) {
                 pdfFiles.add(f);
+            } else if (ZipComicExtractor.isZipComicFile(name)) {
+                // 计入 otherFileCount：子目录里「图片 + zip」混合时按 mixed 落入文件夹卡，
+                // 不让它被误判成只有图片的单本漫画
+                zipFiles.add(f);
+                otherFileCount++;
             } else if (FileUtils.isEbookFile(name)) {
                 ebookFiles.add(f);
             } else {
@@ -545,11 +583,12 @@ public class BrowseScanner {
         }
         imageFiles.sort(BY_NAME);
         pdfFiles.sort(BY_NAME);
+        zipFiles.sort(BY_NAME);
         ebookFiles.sort(BY_NAME);
         txtFiles.sort(BY_NAME);
         subDirs.sort(BY_NAME);
-        return new Probe(dir.lastModified(), imageFiles, pdfFiles, ebookFiles, txtFiles, subDirs,
-                otherFileCount, directItemCount, sizeSum, false);
+        return new Probe(dir.lastModified(), imageFiles, pdfFiles, zipFiles, ebookFiles,
+                txtFiles, subDirs, otherFileCount, directItemCount, sizeSum, false);
     }
 
     // ==================== 文件夹封面（懒加载） ====================
@@ -585,6 +624,47 @@ public class BrowseScanner {
             } catch (Exception e) {
                 Log.e(TAG, "加载文件夹封面失败", e);
                 covers = new ArrayList<>();
+            }
+            final List<String> result = covers;
+            coversInFlight.remove(flightKey);
+            if (!result.isEmpty()) {
+                if (coverCache.size() >= CACHE_LIMIT) coverCache.clear();
+                coverCache.put(cacheKey, result);
+            }
+            mainHandler.post(() -> {
+                if (token != generation.get()) return; // 已切目录 / 已退出
+                cb.onCoversReady(entry, result);
+            });
+        });
+    }
+
+    /**
+     * 异步补 zip / cbz 漫画卡的首图封面：绑定期间绝不碰磁盘，后台只打开 ZipFile 取首张图片
+     * （不整包解压），结果回主线程后由宿主精确 {@code notifyItemChanged} 刷新这一条。
+     * 沿用 {@link #requestFolderCovers} 的 coverCache / coversInFlight / 代际 token 模式。
+     */
+    public void requestZipCover(final BrowseEntry entry, final CoverCallback cb) {
+        if (entry == null || cb == null || !entry.isZip() || appContext == null) return;
+        final File zip = new File(entry.getPath());
+        // ★只在主线程做字符串运算：mtime 用扫描阶段已经算好存在 entry 上的值
+        final String cacheKey = FileUtils.pathKey(zip) + "#" + entry.getLastModified();
+        List<String> cached = coverCache.get(cacheKey);
+        if (cached != null && !cached.isEmpty()) {
+            final List<String> hit = cached;
+            mainHandler.post(() -> cb.onCoversReady(entry, hit));
+            return;
+        }
+        final int token = generation.get();
+        final String flightKey = "zip#" + cacheKey + "#" + token;
+        if (!coversInFlight.add(flightKey)) return;
+        executor.execute(() -> {
+            List<String> covers = new ArrayList<>();
+            try {
+                String cover = ZipComicExtractor.extractFirstCover(appContext,
+                        FileUtils.pathKey(zip));
+                if (cover != null) covers.add(cover);
+            } catch (Exception e) {
+                Log.e(TAG, "加载压缩包封面失败", e);
             }
             final List<String> result = covers;
             coversInFlight.remove(flightKey);

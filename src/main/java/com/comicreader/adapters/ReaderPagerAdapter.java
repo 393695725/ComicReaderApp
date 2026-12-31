@@ -107,8 +107,8 @@ public class ReaderPagerAdapter extends RecyclerView.Adapter<ReaderPagerAdapter.
                 ViewGroup.LayoutParams.MATCH_PARENT));
         photoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
-        // [F] 与 setupPhotoViewScaleSettings() 一致的缩放范围
-        photoView.setMinimumScale(1.0f);
+        // [F] 与 setupPhotoViewScaleSettings() 一致的缩放范围：最小 80%（缩到原始显示尺寸的 80% 并保持）
+        photoView.setMinimumScale(0.8f);
         photoView.setMediumScale(2.5f);
         photoView.setMaximumScale(5.0f);
         // [F] 禁用 PhotoView 内置双击缩放，避免与 ReaderActivity 双击放大逻辑叠加

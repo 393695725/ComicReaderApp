@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
 import com.comicreader.utils.FileUtils;
+import com.comicreader.utils.ZipComicExtractor;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,6 +35,7 @@ public class Comic {
     private boolean isPdf; // 是否为PDF文件
     private boolean isEpub; // 是否为 EPUB 文件
     private boolean isMobi; // 是否为 MOBI/AZW3 文件
+    private boolean isZip; // 是否为 .zip / .cbz 漫画压缩包
     private int pdfPageCount; // PDF文件的页数
     private int ebookPageCount = -1; // 电子书章节数，-1 表示未加载
     private String shelfId;    // 所属书架ID（null表示在首页）
@@ -49,6 +51,7 @@ public class Comic {
         this.isPdf = file.isFile() && path.toLowerCase().endsWith(".pdf");
         this.isEpub = file.isFile() && FileUtils.isEpubFile(path);
         this.isMobi = file.isFile() && FileUtils.isMobiFile(path);
+        this.isZip = file.isFile() && ZipComicExtractor.isZipComicFile(path);
         this.title = file.getName();
         this.imagePaths = null; // 懒加载
         this.lastReadPage = 0;
@@ -85,6 +88,9 @@ public class Comic {
             if (context != null) {
                 loadEbookInfo(path);
             }
+        } else if (isZip) {
+            // 压缩包漫画 - 后台自动解压后的真实图片目录
+            loadZipContent();
         } else {
             // 图片文件夹 - 仅当 imagePaths 为空时才扫描；优先命中缓存，避免每次切书架/刷新都整目录 listFiles + 排序
             if (imagePaths.isEmpty()) {
@@ -229,6 +235,42 @@ public class Comic {
             if (!imagePaths.isEmpty()) {
                 coverPath = imagePaths.get(0);
             }
+        }
+    }
+
+    /**
+     * 加载压缩包漫画的页面列表：页面来自内部缓存目录 cacheDir/zip_comic/<id>/。
+     * <p>解压是重 IO，绝不在主线程同步做：若在主线程且缓存尚未就绪，直接返回空列表
+     * 且不置 {@code contentLoaded}，等调用方（ReaderActivity / 后台预热）解压完成后再读取。
+     * 缓存目录里的页名带 {@code 0001_} 顺序前缀，按自然序排列即包内原顺序。</p>
+     */
+    private void loadZipContent() {
+        if (context == null) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+                && ZipComicExtractor.cachedDir(context, path) == null) {
+            contentLoaded = false;
+            return;
+        }
+        File dir = ZipComicExtractor.extract(context, path);
+        if (dir == null) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        List<String> pages = new ArrayList<>();
+        for (File f : files) {
+            if (f != null && f.isFile() && FileUtils.isImageFile(f.getName())) {
+                pages.add(f.getAbsolutePath());
+            }
+        }
+        Collections.sort(pages, new Comparator<String>() {
+            @Override
+            public int compare(String s1, String s2) {
+                return FileUtils.compareNameNatural(
+                        new File(s1).getName(), new File(s2).getName());
+            }
+        });
+        imagePaths.addAll(pages);
+        if (!imagePaths.isEmpty()) {
+            coverPath = imagePaths.get(0);
         }
     }
 
@@ -467,6 +509,14 @@ public class Comic {
 
     public boolean isMobi() {
         return isMobi;
+    }
+
+    public boolean isZip() {
+        return isZip;
+    }
+
+    public void setZip(boolean zip) {
+        isZip = zip;
     }
 
     /** 是否为电子书格式 (EPUB/MOBI) */

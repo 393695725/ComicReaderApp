@@ -9107,7 +9107,7 @@ public class MainActivity extends AppCompatActivity implements BookShelfAdapter.
 
         browseSortMode = comicStorage.loadBrowseSortMode();
         browseSortAsc = comicStorage.loadBrowseSortAsc();
-        browseScanner = new BrowseScanner();
+        browseScanner = new BrowseScanner(this);
 
         browseAdapter = new BrowseAdapter(this);
         browseAdapter.setDarkMode(isDarkMode());
@@ -9116,6 +9116,16 @@ public class MainActivity extends AppCompatActivity implements BookShelfAdapter.
         // ★绑定期间绝不碰磁盘：文件夹封面一律交给扫描器的后台队列（同一代内去重、按 path#lastModified 缓存）
         browseAdapter.setCoverLoader((entry, max, cb) ->
                 browseScanner.requestFolderCovers(entry, max, cb::onCoversReady));
+        // zip 首图封面：后台只取包内第一张图，回调后精确刷新那一条（代际 token 在 scanner 内）
+        browseAdapter.setZipCoverRequester(entry -> browseScanner.requestZipCover(entry,
+                (e, covers) -> {
+                    if (covers == null || covers.isEmpty()) return;
+                    e.setCoverPaths(covers);
+                    int idx = browseAdapter.indexOfEntry(e);
+                    if (idx != RecyclerView.NO_POSITION) {
+                        browseAdapter.notifyItemChanged(idx);
+                    }
+                }));
         if (browseRecycler != null) browseRecycler.setAdapter(browseAdapter);
         applyBrowseLayoutMode();
 
@@ -9613,7 +9623,8 @@ public class MainActivity extends AppCompatActivity implements BookShelfAdapter.
             startActivity(ebookIntent);
             return;
         }
-        // EPUB / MOBI / PDF / 图片都走漫画阅读器 ReaderActivity：
+        // EPUB / MOBI / PDF / ZIP / 图片都走漫画阅读器 ReaderActivity：
+        // ZIP / CBZ 由 ReaderActivity 后台自动解压到内部缓存，用户无需手动解压；
         // 书库里打开 epub/mobi 用的就是它（Comic.isEpub()/isMobi() → EpubParser/MobiParser）。
         // EbookReaderActivity 是纯 TXT 阅读器（TxtParser 按文本解析），
         // 用它打开 epub/mobi 二进制会解析失败报错，别再走那条路。
@@ -9631,7 +9642,7 @@ public class MainActivity extends AppCompatActivity implements BookShelfAdapter.
         startActivity(intent);
     }
 
-    /** 当前目录里所有漫画条目（本目录漫画 + 图片目录 + PDF）的路径，按名称自然序。EPUB/MOBI 单独打开、不进漫画兄弟翻章列表。 */
+    /** 当前目录里所有漫画条目（本目录漫画 + 图片目录 + PDF + ZIP）的路径，按名称自然序。EPUB/MOBI 单独打开、不进漫画兄弟翻章列表。 */
     private ArrayList<String> buildBrowseSiblings() {
         ArrayList<String> siblings = new ArrayList<>();
         if (lastBrowseResult == null || lastBrowseResult.entries == null) return siblings;

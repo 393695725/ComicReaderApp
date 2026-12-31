@@ -67,6 +67,11 @@ public class BrowseAdapter extends RecyclerView.Adapter<BrowseAdapter.EntryViewH
         void onCoversReady(BrowseEntry entry, List<String> covers);
     }
 
+    /** 压缩包漫画（.zip / .cbz）首图封面异步请求（后台只取首张图，不整包解压） */
+    public interface ZipCoverRequester {
+        void requestZipCover(BrowseEntry entry);
+    }
+
     /** 条目点击 */
     public interface OnEntryClickListener {
         void onEntryClick(BrowseEntry entry);
@@ -78,6 +83,7 @@ public class BrowseAdapter extends RecyclerView.Adapter<BrowseAdapter.EntryViewH
     private boolean darkMode = true;
     private boolean ebookMode = false;
     private CoverLoader coverLoader;
+    private ZipCoverRequester zipCoverRequester;
     private OnEntryClickListener listener;
 
     public BrowseAdapter(Context context) {
@@ -114,6 +120,20 @@ public class BrowseAdapter extends RecyclerView.Adapter<BrowseAdapter.EntryViewH
 
     public void setCoverLoader(CoverLoader coverLoader) {
         this.coverLoader = coverLoader;
+    }
+
+    /** 可选：null 时 zip 卡片只显示压缩包图标，不异步取封面 */
+    public void setZipCoverRequester(ZipCoverRequester zipCoverRequester) {
+        this.zipCoverRequester = zipCoverRequester;
+    }
+
+    /** 查找条目当前位置（异步封面回调精确刷新用；找不到返回 NO_POSITION） */
+    public int indexOfEntry(BrowseEntry entry) {
+        if (entry == null) return RecyclerView.NO_POSITION;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i) == entry) return i;
+        }
+        return RecyclerView.NO_POSITION;
     }
 
     public void setOnEntryClickListener(OnEntryClickListener listener) {
@@ -258,13 +278,15 @@ public class BrowseAdapter extends RecyclerView.Adapter<BrowseAdapter.EntryViewH
 
         ImageView cover = holder.cover;
         if (cover != null) {
-            // PDF / EPUB / MOBI 都用「添加文件浏览器」同款图标（ic_pdf / ic_epub / ic_mobi），
-            // 不做内容缩略图：PDF 首页多半是白纸，电子书更没有「封面图」可直取。
+            // PDF / EPUB / MOBI 都用「添加文件浏览器」同款图标（ic_pdf / ic_epub / ic_mobi）；
+            // zip / cbz 先用 ic_zip 占位，后台取到包内首图后再精确刷新切回缩略图。
+            boolean zipHasCover = entry.isZip() && entry.getCoverPath() != null;
             int fileIcon = 0;
             if (entry.isPdf()) fileIcon = R.drawable.ic_pdf;
             else if (entry.isEpub()) fileIcon = R.drawable.ic_epub;
             else if (entry.isMobi()) fileIcon = R.drawable.ic_mobi;
             else if (entry.isTxt()) fileIcon = R.drawable.ic_txt;
+            else if (entry.isZip() && !zipHasCover) fileIcon = R.drawable.ic_zip;
             if (ebookMode && entry.isTxt()) {
                 // 电子书浏览模式：TXT 卡封面画成「橙黄折角文件 + 底部 TXT 色带 + 中间书名」，
                 // 版式与 PDF/EPUB/MOBI 三张图片图标同一支（见 EbookTxtCoverDrawable）。
@@ -291,6 +313,13 @@ public class BrowseAdapter extends RecyclerView.Adapter<BrowseAdapter.EntryViewH
                     Glide.with(context).clear(cover);
                     cover.setImageResource(R.drawable.cover_placeholder);
                 }
+            }
+            // zip 无封面时异步请求首图：coversRequested 保证同一条目只请求一次，
+            // 回调为空时也不会「请求 → notifyItemChanged → 再请求」死循环
+            if (entry.isZip() && !zipHasCover && zipCoverRequester != null
+                    && !entry.isCoversRequested()) {
+                entry.setCoversRequested(true);
+                zipCoverRequester.requestZipCover(entry);
             }
         }
 
@@ -475,8 +504,13 @@ public class BrowseAdapter extends RecyclerView.Adapter<BrowseAdapter.EntryViewH
         return entry.getName();
     }
 
-    /** 列表模式副标题：「N 张图片」/「PDF · 12.3 MB」/「EPUB · …」/「MOBI · …」 */
+    /** 列表模式副标题：「N 张图片」/「PDF · 12.3 MB」/「ZIP · …」/「EPUB · …」/「MOBI · …」 */
     private String buildComicSubtitle(BrowseEntry entry) {
+        if (entry.isZip()) {
+            String ext = entry.getName().toLowerCase(Locale.US).endsWith(".cbz")
+                    ? "CBZ" : "ZIP";
+            return ext + " · " + formatSize(entry.getSize());
+        }
         if (entry.isPdf()) {
             return "PDF · " + formatSize(entry.getSize());
         }

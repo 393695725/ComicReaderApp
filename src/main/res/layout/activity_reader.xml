@@ -67,6 +67,68 @@
             android:overScrollMode="never"
             android:scrollbars="vertical" />
 
+    <!-- 同步比较覆盖层：分屏同时显示「原漫画」与「对比漫画」的当前页，中间分割线可拖动改比例、
+         轻点分割线互换两本漫画的位置。默认 GONE，仅「同步比较」开启时由代码设为 VISIBLE。
+         置于 top_navigation / 页码行 / 底栏 / 菜单之前：原有浮层仍显示在它上方、照常可点。
+         背景色由 applySyncOverlayBackground() 按昼夜（或自定义阅读背景色）设置。 -->
+    <FrameLayout
+            android:id="@+id/sync_compare_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+        <!-- 原漫画面板（默认在上 / 左）。面板内容用 PhotoView：按长度 / 按宽度两档落成
+             PhotoView 的基准倍率（见 ReaderActivity.applySyncPanelScale），双指捏合 / 双击放大 /
+             放大后拖动由 PhotoView 自己处理，触摸事件由 dispatchTouchEvent 统一转发。 -->
+        <FrameLayout
+                android:id="@+id/sync_compare_original_panel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+            <com.github.chrisbanes.photoview.PhotoView
+                    android:id="@+id/sync_compare_original_image"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="原漫画当前页" />
+        </FrameLayout>
+
+        <!-- 对比漫画面板（默认在下 / 右） -->
+        <FrameLayout
+                android:id="@+id/sync_compare_compare_panel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+            <com.github.chrisbanes.photoview.PhotoView
+                    android:id="@+id/sync_compare_compare_image"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="对比漫画当前页" />
+        </FrameLayout>
+
+        <!-- 分割线：触摸带 36dp（不设 clickable，触摸由 ReaderActivity.dispatchTouchEvent 统一处理）。
+             线画成两段 1dp 实色线，中间留出「贴着分割线中点的控制条组」的空隙
+             （空隙半宽 = 按钮组半宽/半高 + 8dp）：竖屏=左右两段横线、横屏=上下两段竖线。
+             两段线的尺寸/位置由 ReaderActivity.layoutSyncDividerLines() 设置，
+             颜色由 applySyncDividerStyle() 统一设中性灰（旧 1/3 手柄已被控制条组取代，已删除）。 -->
+        <FrameLayout
+                android:id="@+id/sync_compare_divider"
+                android:layout_width="match_parent"
+                android:layout_height="36dp">
+
+            <!-- 线 A（竖屏=左段横线 / 横屏=上段竖线） -->
+            <View
+                    android:id="@+id/sync_compare_divider_line_a"
+                    android:layout_width="0dp"
+                    android:layout_height="1dp" />
+
+            <!-- 线 B（竖屏=右段横线 / 横屏=下段竖线） -->
+            <View
+                    android:id="@+id/sync_compare_divider_line_b"
+                    android:layout_width="0dp"
+                    android:layout_height="1dp" />
+        </FrameLayout>
+    </FrameLayout>
+
     <!-- 导航栏层 - 覆盖在图片上方 -->
     <RelativeLayout
             android:id="@+id/top_navigation"
@@ -226,14 +288,15 @@
     </RelativeLayout>
 
     <!-- 阅读对比悬浮窗（右上角常驻）：空态=只有图标（点击选另一本漫画）；
-         对比态=对比漫画当前页缩略图 + 右上角关闭按钮（点缩略图/窗口互换主画面与悬浮窗）。
+         对比态=顶部状态栏（左「全屏」按钮 + 右关闭按钮）+ 对比漫画当前页缩略图
+         （点缩略图/窗口互换主画面与悬浮窗；点顶栏「全屏」= 进同步比较分屏；点关闭 = 回空态）。
          置于页码行之后、底栏/菜单/遮罩之前：既压在漫画画面与触摸区之上，
          又不会盖住底部菜单、九宫格/帮助遮罩（它们都在它后面声明）。
          电子书（EPUB/MOBI）在 ReaderActivity.setupCompareWindow() 里整体 GONE。 -->
     <FrameLayout
             android:id="@+id/compare_window"
             android:layout_width="88dp"
-            android:layout_height="118dp"
+            android:layout_height="wrap_content"
             android:layout_alignParentEnd="true"
             android:layout_alignParentTop="true"
             android:layout_marginEnd="10dp"
@@ -244,41 +307,154 @@
             android:focusable="true"
             android:visibility="gone">
 
-        <!-- 对比漫画当前页缩略图（图片漫画=对应页图片，PDF=渲染位图） -->
-        <ImageView
-                android:id="@+id/compare_window_image"
+        <!-- 纵向：顶部状态栏（仅对比态显示，空态 GONE）+ 缩略图区（1 倍基准 88×118dp） -->
+        <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="对比漫画当前页"
-                android:scaleType="fitCenter"
-                android:visibility="gone" />
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
 
-        <!-- 空态图标（也作缩略图加载中/失败时的占位）：半透明圆底 + 白色图标 -->
-        <ImageView
-                android:id="@+id/compare_window_empty_icon"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="center"
-                android:background="@drawable/compare_window_empty_bg"
-                android:contentDescription="选择另一本漫画对比"
-                android:padding="9dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_feat_split" />
+            <!-- 顶部状态栏（仅对比态显示，空态整条 GONE）：左「全屏」按钮 + 右关闭按钮，整排居中。
+                 按钮底色/文字色由 ReaderActivity 代码设置（与设置弹框确定按钮同款蓝、白字、圆角 11dp、
+                 加粗），xml 不写 background，避免默认按钮样式；关闭按钮沿用 compare_window_close_bg。
+                 ★状态栏整条 clickable（match_parent 宽 88dp × 28dp）：只为吞掉按钮四周空白处的
+                   点击 —— 否则会穿透到 compare_window 自己的触摸监听（未拖动时抬手 = performClick
+                   → 互换主副画面；落到上 16dp 边框带还会被当成缩放轻点），它本身不绑任何点击行为。
+                   soundEffectsEnabled=false：吞点击但不发出系统点击音。 -->
+            <LinearLayout
+                    android:id="@+id/compare_status_bar"
+                    android:layout_width="match_parent"
+                    android:layout_height="28dp"
+                    android:clickable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:soundEffectsEnabled="false"
+                    android:visibility="gone">
 
-        <!-- 关闭按钮（仅对比态显示）：点击回到空态 -->
-        <ImageButton
-                android:id="@+id/compare_window_close"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_gravity="top|end"
-                android:layout_margin="3dp"
-                android:background="@drawable/compare_window_close_bg"
-                android:contentDescription="关闭对比"
-                android:padding="4dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_close"
-                android:visibility="gone" />
+                <TextView
+                        android:id="@+id/compare_fullscreen_button"
+                        android:layout_width="wrap_content"
+                        android:layout_height="22dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="10dp"
+                        android:singleLine="true"
+                        android:text="全屏"
+                        android:textSize="12sp" />
+
+                <!-- 关闭按钮（仅对比态显示）：与「全屏」同排、紧邻右侧，点击回到空态 -->
+                <ImageButton
+                        android:id="@+id/compare_window_close"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/compare_window_close_bg"
+                        android:contentDescription="关闭对比"
+                        android:padding="4dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_close"
+                        android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- 缩略图区：宽高跟着悬浮窗 1×~2× 缩放（高度由 weight 吃掉状态栏之外的份额） -->
+            <FrameLayout
+                    android:id="@+id/compare_window_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="118dp"
+                    android:layout_weight="1">
+
+                <!-- 对比漫画当前页缩略图（图片漫画=对应页图片，PDF=渲染位图） -->
+                <ImageView
+                        android:id="@+id/compare_window_image"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="对比漫画当前页"
+                        android:scaleType="fitCenter"
+                        android:visibility="gone" />
+
+                <!-- 空态图标（也作缩略图加载中/失败时的占位）：半透明圆底 + 白色图标 -->
+                <ImageView
+                        android:id="@+id/compare_window_empty_icon"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/compare_window_empty_bg"
+                        android:contentDescription="选择另一本漫画对比"
+                        android:padding="9dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_feat_split" />
+            </FrameLayout>
+        </LinearLayout>
     </FrameLayout>
+
+    <!-- 同步比较控制条：贴着屏幕中央分割线的一组紧凑小按钮 —— 横向依次是
+         「上下交换·左右交换」/「同步翻页」开关 / 「按长度适配·按宽度适配」切换键 / 「退出全屏」。
+         竖屏（分割线水平）时横排一排；横屏（分割线竖直）时代码改成竖排一列，和竖直分割线贴在一起。
+         位置（整组中心对齐分割线中点）由 ReaderActivity.updateSyncControlsPosition() 算，
+         左/上边距也由代码设置；尺寸（18dp 高 / 9dp 圆角 / 10sp / 6dp 内边距）与配色
+         （白字；底色取设置弹框按钮同款蓝 / 灰）全部由代码 applySyncControlsStyle() 设置。
+         只在分屏中显示（未进分屏整条 GONE）。 -->
+    <LinearLayout
+            android:id="@+id/sync_compare_controls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentTop="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+        <TextView
+                android:id="@+id/sync_swap_position_button"
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:singleLine="true"
+                android:text="上下交换"
+                android:textSize="10sp" />
+
+        <TextView
+                android:id="@+id/sync_paging_toggle_button"
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:layout_marginStart="3dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:singleLine="true"
+                android:text="同步翻页"
+                android:textSize="10sp" />
+
+        <TextView
+                android:id="@+id/sync_fit_mode_button"
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:layout_marginStart="3dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:singleLine="true"
+                android:text="按长度适配"
+                android:textSize="10sp" />
+
+        <TextView
+                android:id="@+id/sync_compare_toggle_button"
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:layout_marginStart="3dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:singleLine="true"
+                android:text="退出全屏"
+                android:textSize="10sp" />
+    </LinearLayout>
 
     <!-- 新的底部导航栏 -->
     <RelativeLayout

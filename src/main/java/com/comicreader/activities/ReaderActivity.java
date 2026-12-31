@@ -41,6 +41,8 @@ import java.util.Set;
 import android.content.res.ColorStateList;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.request.target.Target;
@@ -59,6 +61,7 @@ import com.comicreader.utils.MobiParser;
 import com.comicreader.utils.PdfUtils;
 import com.comicreader.utils.GlassDialogs;
 import com.comicreader.utils.MaterialDialogs;
+import com.comicreader.utils.ZipComicExtractor;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -254,8 +257,9 @@ public class ReaderActivity extends AppCompatActivity {
     // 连续滚动模式：渲染位图单条边的最大像素。硬性低于绝大多数设备 GPU 纹理上限(通常 8192)，
     // 防止放大时生成超大位图触发 Canvas: trying to draw too large 崩溃。
     private static final int MAX_RENDER_DIM = 4096;
-    // 连续滚动模式统一缩放的上下限（倍数）。上限避免除放大到纯模糊上采样外毫无意义。
-    private static final float PDF_MIN_ZOOM = 0.5f;
+    // 缩放下限：漫画可缩小到原始显示尺寸的 80%（长宽各 80%），松手后保持、点击复原（分页 PhotoView 与连续滚动通用）
+    private static final float MIN_READER_SCALE = 0.8f;
+    // 连续滚动模式统一缩放的上限（倍数）。避免放大到纯模糊上采样。
     private static final float PDF_MAX_ZOOM = 3.0f;
 
     // PDF 连续滚动阅读模式相关
@@ -283,11 +287,19 @@ public class ReaderActivity extends AppCompatActivity {
     private Button continuousModeButton; // 「连续」按钮（阅读模式行：PDF/图片漫画生效，电子书提示不支持）
 
     // 手势检测相关
-    private boolean isZoomed = false;   // 标记是否处于放大状态
+    private boolean isZoomed = false;   // 标记是否处于放大状态（scale > 1.0）
+    // 缩小状态（MIN_READER_SCALE <= scale < 1.0）：捏合缩小松手后保持，单击/双击复原到原始大小
+    private boolean isZoomedOut = false;
+    // 本次手势是否出现过多指（双指捏合缩放）：多指结束后剩下的那一下抬手不算单击、不触发横滑翻页
+    private boolean touchGestureMulti = false;
 
-    // 单击/双击区分：双击放大 1 倍（×2），单击走九宫格/区域逻辑,双击时间间隔ms
-    private static final long DOUBLE_TAP_TIMEOUT_MS = 250;
-    private long firstTapDownTime = 0;
+    // 单击/双击区分：双击放大 1 倍（×2），单击走九宫格/区域逻辑。
+    // 双击窗口 300ms，口径 =「第一击抬起 → 第二击按下」，与系统默认双击窗口
+    // （ViewConfiguration.getDoubleTapTimeout()）及 PhotoView 内置 GestureDetector 完全一致；
+    // 窗口偏小或口径错位时同一手势会被判成两次单击（先误翻一页 / 刚放大就被「单击还原」弹回）。
+    private static final long DOUBLE_TAP_TIMEOUT_MS = 300;
+    /** 上一次「第一击」的抬手时刻（判双击的起点）；0 = 没有待配对的第一击。 */
+    private long firstTapUpTime = 0;
     private float pendingTapX, pendingTapY;
     private final Handler tapHandler = new Handler(Looper.getMainLooper());
     private Runnable pendingSingleTapRunnable;
@@ -343,6 +355,10 @@ public class ReaderActivity extends AppCompatActivity {
     private ImageView compareWindowImage;
     private ImageView compareWindowEmptyIcon;
     private ImageButton compareWindowClose;
+    /** 对比悬浮窗顶部状态栏（仅对比态显示，空态 GONE）：左边「全屏」按钮 + 右边关闭按钮，整排居中。 */
+    private LinearLayout compareStatusBar;
+    /** 顶栏「全屏」按钮：点击进入同步比较分屏（等价原「同步比较」的进入逻辑）。 */
+    private TextView compareFullscreenButton;
     /** 对比漫画路径；null 表示空态。只活在本次 Activity 会话里，不落盘持久化。 */
     private String compareComicPath;
     /** 对比漫画对象（后台创建后回填），互换时用于取 shelfId / 标题；可为 null。 */
@@ -390,6 +406,98 @@ public class ReaderActivity extends AppCompatActivity {
     private int comparePickerSortMode = BrowseScanner.SORT_NAME;
     /** 选择对比漫画界面的排序方向：true=正序 / false=倒序。 */
     private boolean comparePickerSortAsc = true;
+
+    // ===== 同步比较：分屏同时看「原漫画」与「对比漫画」当前页 =====
+    // 作用域与阅读对比一致：仅漫画（图片漫画目录 / zip / PDF），电子书整体不可用。
+    /** 是否处于同步比较态（false=普通阅读）。 */
+    private boolean syncCompareEnabled = false;
+    /** 分割比例：竖屏=上方面板高度占比，横屏=左侧面板宽度占比，夹在 0.2f~0.8f。 */
+    private float syncSplitRatio = 0.5f;
+    /** 面板内容是否互换：false=原漫画在上/左，true=对比漫画在上/左。 */
+    private boolean syncCompareSwapped = false;
+    /** 适配档位：0=按长度（整页 FIT_CENTER 适配面板），1=按宽度（基准倍率让图片宽度铺满面板，可上下拖）。 */
+    private int syncFitMode = 0;
+    /**
+     * 「同步翻页」开关（默认开）：开=两窗联动（对比页 = min(主漫画当前页, 对比总页-1)）；
+     * 关=点/滑哪个窗口就只翻哪个窗口的漫画（对比页走自己的独立页码）。
+     */
+    private boolean syncPagingEnabled = true;
+    /** 对比漫画面板的独立页码（只在「同步翻页」关闭时使用；-1=未初始化，按主漫画当前页兜底）。 */
+    private int syncComparePageIndex = -1;
+    /**
+     * 本次手势起点是否落在对比漫画面板上（DOWN 时按落点定一次）。
+     * <p>「同步翻页」关闭时横滑翻页据此决定翻哪个窗口；★不能在 UP 时清掉——横滑判定发生在
+     * 同步手势块之后，清了就翻回主漫画。</p>
+     */
+    private boolean syncGestureInComparePanel = false;
+    /** 控制条位置重排是否已排队（post 兜底用：同一时刻只排一个，绝不自我链式排队）。 */
+    private boolean syncControlsPositionPosted = false;
+    /** 控制条自身的布局监听（只注册一次，onDestroy 解绑）：按钮宽度一变就重新贴回分割线中点。 */
+    private View.OnLayoutChangeListener syncControlsLayoutListener;
+    private FrameLayout syncCompareOverlay;
+    private FrameLayout syncCompareOriginalPanel;
+    private PhotoView syncCompareOriginalImage;
+    private FrameLayout syncCompareComparePanel;
+    private PhotoView syncCompareCompareImage;
+    private FrameLayout syncCompareDivider;
+    /** 分割线画成两段 1dp 线：中间给「贴着分割线中点的控制条组」让位（竖屏=左右两段横线、横屏=上下两段竖线）。 */
+    private View syncDividerLineA;
+    private View syncDividerLineB;
+    private LinearLayout syncCompareControls;
+    /** 控制条最左侧互换按钮：竖屏叫「上下交换」、横屏叫「左右交换」，与轻点分割线等价。 */
+    private TextView syncSwapButton;
+    /** 控制条「同步翻页」开关（默认开）。 */
+    private TextView syncPagingButton;
+    private TextView syncFitModeButton;
+    private TextView syncCompareToggleButton;
+    /** 覆盖层尺寸缓存（分割线拖动按长边换算比例；也用作 PDF 渲染 / Glide 的目标宽度）。 */
+    private int syncOverlayW = 0;
+    private int syncOverlayH = 0;
+    /** 覆盖层布局监听（只注册一次，onDestroy 解绑）。 */
+    private View.OnLayoutChangeListener syncOverlayLayoutListener;
+    /** 两个面板各自的布局监听：面板尺寸真正变化时只重算该面板的适配尺寸（不重置滚动位置）。 */
+    private View.OnLayoutChangeListener syncOriginalPanelLayoutListener;
+    private View.OnLayoutChangeListener syncComparePanelLayoutListener;
+    // 分割线手势状态（按下时定死 syncDividerTouchActive，整段消费）
+    private boolean syncDividerTouchActive = false;
+    private boolean syncDividerDragging = false;
+    private float syncDividerDownX = 0f;
+    private float syncDividerDownY = 0f;
+    private float syncDividerDownSplit = 0.5f;
+    /** 两个面板的「原始大小」基准倍率（按长度适配 = 1.0；按宽度适配 = 计算值），缩小/复原以此为准。 */
+    private float syncOriginalBaseScale = 1f;
+    private float syncCompareBaseScale = 1f;
+    // 面板手势状态：本次手势起点落在哪个面板 PhotoView 上 / 起点时是否已缩放 / 本次手势是否出现多指
+    private PhotoView syncTouchPhoto = null;
+    private boolean syncTouchZoomed = false;
+    private boolean syncTouchMulti = false;
+    // 内容加载令牌：每次发起加载自增，切页 / 退出 / 销毁都使旧回调失效
+    private int syncOriginalRequestSeq = 0;
+    private int syncCompareRequestSeq = 0;
+    /** 已加载内容指纹（path@pageIndex），相同则跳过重复加载。 */
+    private String syncOriginalKey = "";
+    private String syncCompareKey = "";
+    /** 对比漫画对象是否已有一笔在途的后台加载（避免每次翻页重复提交）。 */
+    private boolean syncCompareLoadPending = false;
+    // 旋转重建（Activity 重建，Manifest 无 configChanges）：onCreate 读 saved state，applyCompareFeatureState 消费
+    private String restoredComparePath = null;
+    private boolean restoredSyncEnabled = false;
+    private float restoredSyncSplitRatio = 0.5f;
+    private boolean restoredSyncSwapped = false;
+    private int restoredSyncFitMode = 0;
+    /** 旋转前「同步翻页」开关状态（默认开；applyCompareFeatureState 开头无条件消费一次）。 */
+    private boolean restoredSyncPaging = true;
+    /** 旋转恢复同步比较期间为 true：这段时间对比悬浮窗先不显示，避免首帧闪一下再被分屏盖住。 */
+    private boolean restoringSyncCompare = false;
+    private static final String STATE_COMPARE_PATH = "reader_state_compare_path";
+    private static final String STATE_SYNC_ENABLED = "reader_state_sync_enabled";
+    private static final String STATE_SYNC_SPLIT = "reader_state_sync_split";
+    private static final String STATE_SYNC_SWAPPED = "reader_state_sync_swapped";
+    private static final String STATE_SYNC_FIT_MODE = "reader_state_sync_fit_mode";
+    private static final String STATE_SYNC_PAGING = "reader_state_sync_paging";
+    // 同步比较相关按钮的蓝 / 灰不再写死十六进制：统一在 syncBtnBlue() / syncBtnGray() 里读
+    // 「设置弹框按钮」同一组颜色资源（@color/dialog_btn_blue 确定=蓝、@color/dialog_btn_gray 取消/中性=灰），
+    // 改设置按钮配色时这里自动跟着变。
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -551,9 +659,40 @@ public class ReaderActivity extends AppCompatActivity {
         compareWindowImage = findViewById(R.id.compare_window_image);
         compareWindowEmptyIcon = findViewById(R.id.compare_window_empty_icon);
         compareWindowClose = findViewById(R.id.compare_window_close);
+        compareStatusBar = findViewById(R.id.compare_status_bar);
+        compareFullscreenButton = findViewById(R.id.compare_fullscreen_button);
         compareToggleButton = findViewById(R.id.compare_toggle_button);
         compareToggleButtonBottom = findViewById(R.id.compare_toggle_button_bottom);
         compareDragSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+
+        // 同步比较（分屏同时看原漫画与对比漫画）：覆盖层 / 分割成两段的分割线 / 贴分割线中点的控制条
+        syncCompareOverlay = findViewById(R.id.sync_compare_overlay);
+        syncCompareOriginalPanel = findViewById(R.id.sync_compare_original_panel);
+        syncCompareOriginalImage = findViewById(R.id.sync_compare_original_image);
+        syncCompareComparePanel = findViewById(R.id.sync_compare_compare_panel);
+        syncCompareCompareImage = findViewById(R.id.sync_compare_compare_image);
+        syncCompareDivider = findViewById(R.id.sync_compare_divider);
+        syncDividerLineA = findViewById(R.id.sync_compare_divider_line_a);
+        syncDividerLineB = findViewById(R.id.sync_compare_divider_line_b);
+        syncCompareControls = findViewById(R.id.sync_compare_controls);
+        syncSwapButton = findViewById(R.id.sync_swap_position_button);
+        syncPagingButton = findViewById(R.id.sync_paging_toggle_button);
+        syncFitModeButton = findViewById(R.id.sync_fit_mode_button);
+        syncCompareToggleButton = findViewById(R.id.sync_compare_toggle_button);
+        // 悬浮窗顶栏「全屏」→ 进分屏（等价原「同步比较」的进入逻辑）；
+        // 控制条「上下交换/左右交换」→ 互换上下/左右；控制条「同步翻页」→ 开关
+        if (compareFullscreenButton != null) {
+            compareFullscreenButton.setOnClickListener(v -> enterSyncCompare());
+        }
+        if (syncSwapButton != null) {
+            syncSwapButton.setOnClickListener(v -> {
+                if (syncCompareEnabled) toggleSyncCompareSwapped();
+            });
+        }
+        if (syncPagingButton != null) {
+            syncPagingButton.setOnClickListener(v -> setSyncPagingEnabled(!syncPagingEnabled));
+        }
+        setupSyncCompareUi();
 
         // 初始化图片位置，将图片向上移动
         initializeImagePosition();
@@ -582,6 +721,79 @@ public class ReaderActivity extends AppCompatActivity {
         currentThumbVertical = comicStorage.loadThumbOrientation();
         currentThumbShowName = comicStorage.loadThumbShowName();
 
+        // 旋转重建：先读回上次保存的「对比漫画 / 同步比较」状态，供 initReaderFromPath 的
+        // applyCompareFeatureState 消费（此时 comic 还没创建，故只暂存字段）
+        if (savedInstanceState != null) {
+            restoredComparePath = savedInstanceState.getString(STATE_COMPARE_PATH);
+            restoredSyncEnabled = savedInstanceState.getBoolean(STATE_SYNC_ENABLED, false);
+            restoredSyncSplitRatio = savedInstanceState.getFloat(STATE_SYNC_SPLIT, 0.5f);
+            restoredSyncSwapped = savedInstanceState.getBoolean(STATE_SYNC_SWAPPED, false);
+            restoredSyncFitMode = savedInstanceState.getInt(STATE_SYNC_FIT_MODE, 0);
+            restoredSyncPaging = savedInstanceState.getBoolean(STATE_SYNC_PAGING, true);
+        }
+
+        // ★压缩包漫画是重 IO：绝不在主线程同步解压整包。
+        //   缓存已就绪时直接初始化；否则显示等待层，后台解压完成后回主线程继续。
+        if (ZipComicExtractor.isZipComicFile(comicPath)
+                && ZipComicExtractor.cachedDir(getApplicationContext(), comicPath) == null) {
+            View zipOverlay = showZipExtractingOverlay();
+            new Thread(() -> {
+                File dir = ZipComicExtractor.extract(getApplicationContext(), comicPath);
+                if (dir != null) {
+                    ZipComicExtractor.prune(getApplicationContext());
+                }
+                final boolean ok = dir != null;
+                runOnUiThread(() -> {
+                    hideZipExtractingOverlay(zipOverlay);
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!ok) {
+                        FileUtils.makeText(this,
+                                "压缩包解压失败，请确认是有效的 zip/cbz 图片漫画");
+                        finish();
+                        return;
+                    }
+                    initReaderFromPath(comicPath);
+                });
+            }, "zip-comic-extract").start();
+        } else {
+            initReaderFromPath(comicPath);
+        }
+    }
+
+    /** 后台解压期间显示等待遮罩，避免主线程卡死或用户看到空白阅读器 */
+    private View showZipExtractingOverlay() {
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xE6000000);
+        overlay.setClickable(true);
+        ProgressBar progress = new ProgressBar(this);
+        FrameLayout.LayoutParams pbLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pbLp.gravity = Gravity.CENTER;
+        overlay.addView(progress, pbLp);
+        TextView label = new TextView(this);
+        label.setText("正在解压压缩包漫画…");
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(15f);
+        label.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams tvLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tvLp.gravity = Gravity.CENTER;
+        tvLp.topMargin = Math.round(36 * getResources().getDisplayMetrics().density);
+        overlay.addView(label, tvLp);
+        FrameLayout root = findViewById(android.R.id.content);
+        if (root != null) root.addView(overlay);
+        return overlay;
+    }
+
+    private void hideZipExtractingOverlay(View overlay) {
+        if (overlay == null) return;
+        ViewGroup parent = (overlay.getParent() instanceof ViewGroup)
+                ? (ViewGroup) overlay.getParent() : null;
+        if (parent != null) parent.removeView(overlay);
+    }
+
+    /** 创建 Comic 并完成阅读器初始化（调用方已保证 zip 在后台解压就绪） */
+    private void initReaderFromPath(final String comicPath) {
         // 使用ComicStorage创建漫画对象，确保加载已保存的数据
         comic = comicStorage.createComicFromPath(comicPath, this);
 
@@ -1090,6 +1302,9 @@ public class ReaderActivity extends AppCompatActivity {
 
         // 对比悬浮窗上边距按「状态栏 + 操作栏」实际高度纠正（作业在设置加载之后，此处才准确）
         updateCompareWindowTopMargin();
+        // 同步比较控制条：显隐/位置同样等设置加载完之后才准确
+        updateSyncControlsVisibility();
+        updateSyncControlsPosition();
 
         // 首先应用屏幕方向设置，确保启动时就锁定竖屏
         applyRotateSetting();
@@ -1117,6 +1332,8 @@ public class ReaderActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        // zip 后台解压未完成时 comic 尚未创建，此时直接返回，避免空指针
+        if (comic == null || comicStorage == null) return;
         // ★停在末页就算读完：切后台 / 上划退出（从最近任务划掉）都不会走返回键，
         //   但一定会先回调 onPause，这里补上这道判定（返回键 / 末页弹框「打开下一章」两条路径已标过）。
         //   必须在取 progressToPersist() 之前标记，否则本轮写出去的还是末屏页码（9x%）。
@@ -1152,6 +1369,25 @@ public class ReaderActivity extends AppCompatActivity {
 
         // 停止自动隐藏导航栏
         hideNavigationHandler.removeCallbacks(hideNavigationRunnable);
+    }
+
+    /**
+     * 旋转 / 系统回收前保存「对比漫画 + 同步比较」状态。
+     * <p>Manifest 未声明 configChanges，旋转会重建 Activity：只有落进 Bundle，
+     * 重建后 applyCompareFeatureState 才能把对比态与同步比较原样恢复回来。</p>
+     */
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (comic == null) return;
+        if (compareComicPath != null && !compareComicPath.isEmpty()) {
+            outState.putString(STATE_COMPARE_PATH, compareComicPath);
+        }
+        outState.putBoolean(STATE_SYNC_ENABLED, syncCompareEnabled);
+        outState.putFloat(STATE_SYNC_SPLIT, syncSplitRatio);
+        outState.putBoolean(STATE_SYNC_SWAPPED, syncCompareSwapped);
+        outState.putInt(STATE_SYNC_FIT_MODE, syncFitMode);
+        outState.putBoolean(STATE_SYNC_PAGING, syncPagingEnabled);
     }
 
     private void loadCurrentPage() {
@@ -1290,6 +1526,8 @@ public class ReaderActivity extends AppCompatActivity {
      */
     private void enterContinuousScrollMode() {
         if (isFinishing() || isDestroyed()) return;
+        // 连续滚动模式下主视图被 RecyclerView 接管、无法分屏：进入前先退出同步比较
+        if (syncCompareEnabled) exitSyncCompare();
         isContinuousScrollMode = true;
         pdfZoomScale = 1.0f; // 进入连续模式统一从基准倍数(1.0)开始，避免带入其它模式残留缩放
         pdfPanOffset = 0f;
@@ -1380,7 +1618,7 @@ public class ReaderActivity extends AppCompatActivity {
             @Override
             public boolean onScale(ScaleGestureDetector detector) {
                 float newScale = pdfZoomScale * detector.getScaleFactor();
-                newScale = Math.max(PDF_MIN_ZOOM, Math.min(newScale, PDF_MAX_ZOOM));
+                newScale = Math.max(MIN_READER_SCALE, Math.min(newScale, PDF_MAX_ZOOM));
                 if (Math.abs(newScale - pdfZoomScale) > 0.01f) {
                     pdfZoomScale = newScale;
                     // 捏合过程中只做轻量 reflow（图片用已加载位图缩放预览，PDF 复用缓存位图），避免每帧重渲染
@@ -2594,6 +2832,11 @@ public class ReaderActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
 
+        // 销毁后不该再跑「延迟单击」：它会在 300ms 后回调 executeSingleTapAction 去动
+        // 即将被置空的视图 / 触发翻页
+        cancelPendingSingleTap();
+        firstTapUpTime = 0;
+
         // 阅读对比：关掉选择器对话框 / 作废在途缩略图回调 / 关专用后台线程 / 放掉窗口引用
         if (comparePickerDialog != null) {
             try {
@@ -2624,6 +2867,53 @@ public class ReaderActivity extends AppCompatActivity {
         compareWindowImage = null;
         compareWindowEmptyIcon = null;
         compareWindowClose = null;
+        compareStatusBar = null;
+        compareFullscreenButton = null;
+
+        // 同步比较：作废在途回调 / 清掉两图 Glide 请求 / 解绑布局监听 / 放掉视图引用
+        syncCompareEnabled = false;
+        restoringSyncCompare = false;
+        syncOriginalRequestSeq++;
+        syncCompareRequestSeq++;
+        syncTouchPhoto = null;
+        syncTouchZoomed = false;
+        syncTouchMulti = false;
+        syncDividerTouchActive = false;
+        syncDividerDragging = false;
+        clearSyncImage(syncCompareOriginalImage);
+        clearSyncImage(syncCompareCompareImage);
+        if (syncCompareOverlay != null && syncOverlayLayoutListener != null) {
+            syncCompareOverlay.removeOnLayoutChangeListener(syncOverlayLayoutListener);
+        }
+        syncOverlayLayoutListener = null;
+        if (syncCompareOriginalPanel != null && syncOriginalPanelLayoutListener != null) {
+            syncCompareOriginalPanel.removeOnLayoutChangeListener(syncOriginalPanelLayoutListener);
+        }
+        if (syncCompareComparePanel != null && syncComparePanelLayoutListener != null) {
+            syncCompareComparePanel.removeOnLayoutChangeListener(syncComparePanelLayoutListener);
+        }
+        syncOriginalPanelLayoutListener = null;
+        syncComparePanelLayoutListener = null;
+        syncCompareOverlay = null;
+        syncCompareOriginalPanel = null;
+        syncCompareOriginalImage = null;
+        syncCompareComparePanel = null;
+        syncCompareCompareImage = null;
+        if (syncCompareControls != null && syncControlsLayoutListener != null) {
+            syncCompareControls.removeOnLayoutChangeListener(syncControlsLayoutListener);
+        }
+        syncControlsLayoutListener = null;
+        syncCompareDivider = null;
+        syncDividerLineA = null;
+        syncDividerLineB = null;
+        syncCompareControls = null;
+        syncSwapButton = null;
+        syncPagingButton = null;
+        syncFitModeButton = null;
+        syncCompareToggleButton = null;
+        syncGestureInComparePanel = false;
+        syncControlsPositionPosted = false;
+        syncComparePageIndex = -1;
 
         // 清理 WebView 资源
         if (ebookWebView != null) {
@@ -3046,6 +3336,8 @@ public class ReaderActivity extends AppCompatActivity {
             }
             bottomPageInfoDisplay.setLayoutParams(bottomLp);
         }
+        // 页码行锚点/状态栏让位都变了：同步比较控制条跟着重算位置
+        updateSyncControlsPosition();
     }
 
     private void updateThemeButtonText() {
@@ -3239,6 +3531,8 @@ public class ReaderActivity extends AppCompatActivity {
             }
         }
         updateFavoriteStar();
+        // 同步比较：页码一变（点击 / 横滑 / 进度条 / 目录 / 缩略图总览）两窗内容一起换
+        if (syncCompareEnabled) updateSyncComparePages();
     }
 
     /** 同步顶部/底部页码行收藏星标状态：实心金黄=已收藏，描边（随昼夜文字色）=未收藏；电子书隐藏。 */
@@ -4370,6 +4664,10 @@ public class ReaderActivity extends AppCompatActivity {
      */
     private void confirmDeleteCurrentPage() {
         if (comic == null) return;
+        if (comic.isZip()) {
+            FileUtils.makeText(this, "压缩包内页面不支持删除");
+            return;
+        }
         if (comic.isPdf()) {
             FileUtils.makeText(this, "PDF 不支持删除单页");
             return;
@@ -4404,6 +4702,11 @@ public class ReaderActivity extends AppCompatActivity {
     /** 真正执行删除：删前先释放当前页的图片显示引用（华为/鸿蒙等 ROM 常因图片正被占用而删除失败），
      *  磁盘 I/O 放子线程，完成后回主线程重建阅读状态 */
     private void deleteCurrentPage(final int index, final String pagePath) {
+        // 压缩包的页是内部缓存文件，绝不删除（改删会破坏解压缓存与真 zip 无关）
+        if (comic == null || comic.isZip()) {
+            FileUtils.makeText(this, "压缩包内页面不支持删除");
+            return;
+        }
         // 主线程释放当前页视图引用，避免系统仍占用该文件导致后续 File.delete 失败
         releaseCurrentPageView(index);
         new Thread(() -> {
@@ -5109,6 +5412,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     private void zoomOut() {
         isZoomed = false;
+        isZoomedOut = false;
 
         // 电子书 WebView 放大态还原：把 WebView 缩回 1 倍（内联判断，不引用 dispatchTouchEvent 局部变量）
         boolean ebookModeActive = comic != null && comic.isEbook() && ebookWebView != null
@@ -5192,7 +5496,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     private void setupPhotoViewScaleSettings() {
         // 设置缩放限制（默认最大3倍，这里设置为5倍以提供更大的缩放范围）
-        float minScale = 1.0f;    // 最小缩放比例（原始大小）
+        float minScale = MIN_READER_SCALE;    // 最小缩放比例（可缩小到原始显示尺寸的 80%）
         float maxScale = 5.0f;    // 最大缩放比例（5倍放大）
         float midScale = 2.5f;    // 中间缩放比例
 
@@ -5217,6 +5521,7 @@ public class ReaderActivity extends AppCompatActivity {
         comicImageView.setOnMatrixChangeListener(matrix -> {
             float currentScale = comicImageView.getScale();
             isZoomed = currentScale > 1.0f;
+            isZoomedOut = currentScale < 1.0f - 0.01f;
         });
 
         // 双页模式的缩放监听器
@@ -5224,12 +5529,14 @@ public class ReaderActivity extends AppCompatActivity {
             float leftScale = comicImageLeftView.getScale();
             float rightScale = comicImageRightView.getScale();
             isZoomed = leftScale > 1.0f || rightScale > 1.0f;
+            isZoomedOut = leftScale < 1.0f - 0.01f || rightScale < 1.0f - 0.01f;
         });
 
         comicImageRightView.setOnMatrixChangeListener(matrix -> {
             float leftScale = comicImageLeftView.getScale();
             float rightScale = comicImageRightView.getScale();
             isZoomed = leftScale > 1.0f || rightScale > 1.0f;
+            isZoomedOut = leftScale < 1.0f - 0.01f || rightScale < 1.0f - 0.01f;
         });
     }
 
@@ -5269,15 +5576,18 @@ public class ReaderActivity extends AppCompatActivity {
 
     /**
      * 统一入口：区分单击与双击。
-     * 双击（两次按下间隔 <= DOUBLE_TAP_TIMEOUT_MS）→ 取消待执行单击并执行双击放大；
-     * 否则记录首次按下时间并延迟执行单击动作（以便等待可能的第二击）。
+     * 双击（第二击按下 − 第一击抬起 <= DOUBLE_TAP_TIMEOUT_MS，与 PhotoView / GestureDetector 同口径）
+     * → 取消待执行单击并执行双击放大；否则记下本次抬手时刻并延迟执行单击动作（等可能的第二击）。
      */
     private void handleTapGesture(float x, float y, long downTime) {
-        if (downTime - firstTapDownTime <= DOUBLE_TAP_TIMEOUT_MS) {
+        long now = SystemClock.uptimeMillis();
+        if (firstTapUpTime != 0 && downTime - firstTapUpTime >= 0
+                && downTime - firstTapUpTime <= DOUBLE_TAP_TIMEOUT_MS) {
             cancelPendingSingleTap();
+            firstTapUpTime = 0;
             performDoubleTapZoom(x, y);
         } else {
-            firstTapDownTime = downTime;
+            firstTapUpTime = now;
             scheduleSingleTap(x, y);
         }
     }
@@ -5303,17 +5613,63 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     /**
-     * 单击动作：按当前模式/缩放状态分派（放大态还原优先）。
+     * 以「当前真正显示的 PhotoView」的 scale 刷新放大/缩小标记。
+     * <p>★必须兜这一手：isZoomed/isZoomedOut 平时靠矩阵回调维护，而 PhotoView 预绑定邻页、
+     * 动画收尾等都会回调到同一个监听，可能把当前页的缩小标记冲掉；单击判定直接读实际缩放，
+     * 保证「缩到 80% 停住后点一下必复原」不依赖回调时序。</p>
+     */
+    private void syncZoomFlagsFromActiveView() {
+        if (syncCompareEnabled || isContinuousMode()) return;
+        if (comic != null && comic.isEbook()) return;
+        if (isDoublePageMode) {
+            if (comicImageLeftView == null || comicImageRightView == null) return;
+            float leftScale = comicImageLeftView.getScale();
+            float rightScale = comicImageRightView.getScale();
+            isZoomed = leftScale > 1.0f || rightScale > 1.0f;
+            isZoomedOut = leftScale < 1.0f - 0.01f || rightScale < 1.0f - 0.01f;
+            return;
+        }
+        if (comic != null && !comic.isPdf() && comicViewPager != null && readerPagerAdapter != null) {
+            // 单页图片（ViewPager2）：取当前页真实 PhotoView；取不到就保留现有标记，别误清
+            PhotoView active = getActiveSinglePagePhotoView();
+            if (active != null) {
+                float scale = active.getScale();
+                isZoomed = scale > 1.0f;
+                isZoomedOut = scale < 1.0f - 0.01f;
+            }
+            return;
+        }
+        // PDF / 兜底：comicImageView
+        if (comicImageView != null) {
+            float scale = comicImageView.getScale();
+            isZoomed = scale > 1.0f;
+            isZoomedOut = scale < 1.0f - 0.01f;
+        }
+    }
+
+    /**
+     * 单击动作：按当前模式/缩放状态分派（放大/缩小态还原优先）。
      */
     private void executeSingleTapAction(float x, float y) {
-        // 放大态：单击只还原，不触发其它逻辑
-        if (isZoomed) {
+        // 先用当前显示视图的真实缩放校正标记，再判断是否属于缩放态
+        syncZoomFlagsFromActiveView();
+        // 缩放态（放大或缩小）：单击只还原到原始大小，不触发其它逻辑（同步比较中忽略底层缩放态）
+        if ((isZoomed || isZoomedOut) && !syncCompareEnabled) {
             if (isContinuousMode()) {
                 resetContinuousZoom();
             } else {
                 zoomOut();
             }
             return;
+        }
+
+        // 同步比较：单击放大中的面板 = 还原缩放；未放大照常走下面九宫格翻页
+        if (syncCompareEnabled) {
+            PhotoView p = findSyncPhotoAt(x, y);
+            if (isSyncPhotoZoomed(p)) {
+                resetSyncPhotoZoom(p);
+                return;
+            }
         }
 
         // 连续滚动模式区域逻辑（仅未放大时）
@@ -5325,8 +5681,8 @@ public class ReaderActivity extends AppCompatActivity {
             float centerEnd = width * 0.67f;
             if (x > centerStart && x < centerEnd) {
                 toggleNavigationVisibility();
-            } else if (pdfZoomScale > 1.0f + 0.01f) {
-                resetContinuousZoom(); // 放大状态：点击两侧还原缩放
+            } else if (Math.abs(pdfZoomScale - 1.0f) > 0.01f) {
+                resetContinuousZoom(); // 放大或缩小状态：点击两侧还原到原始大小
             } else if (autoNextChapterEnabled) {
                 boolean atTop = (pdfScrollRecycler == null) || !pdfScrollRecycler.canScrollVertically(-1);
                 boolean atBottom = (pdfScrollRecycler == null) || !pdfScrollRecycler.canScrollVertically(1);
@@ -5349,28 +5705,53 @@ public class ReaderActivity extends AppCompatActivity {
         float[] size = getScreenSize();
         float width = size[0];
         float height = size[1];
+        // 同步比较 + 「同步翻页」关闭：点哪个面板就只翻哪个窗口的漫画。
+        // 落在对比面板 → 只翻对比漫画（syncComparePrevPage / syncCompareNextPage）；
+        // 落在原漫画面板 / 「同步翻页」开着 → 照旧翻主漫画（两窗联动）。蓝区仍是切导航栏。
+        boolean comparePanelTap = syncCompareEnabled && !syncPagingEnabled
+                && isSyncPointInComparePanel(x, y);
         if (isPrevPageArea(x, y, width, height)) {
-            showPreviousPage();
+            if (comparePanelTap) {
+                syncComparePrevPage();
+            } else {
+                showPreviousPage();
+            }
         } else if (isNextPageArea(x, y, width, height)) {
-            showNextPage();
+            if (comparePanelTap) {
+                syncCompareNextPage();
+            } else {
+                showNextPage();
+            }
         } else if (isMiddleLeftArea(x, y, width, height)) {
-            showPreviousPage();
+            if (comparePanelTap) {
+                syncComparePrevPage();
+            } else {
+                showPreviousPage();
+            }
         } else if (isMiddleRightArea(x, y, width, height)) {
-            showNextPage();
+            if (comparePanelTap) {
+                syncCompareNextPage();
+            } else {
+                showNextPage();
+            }
         } else if (isBlueArea(x, y, width, height)) {
             toggleNavigationVisibility();
         }
     }
 
     /**
-     * [G] 双击放大 1 倍（固定 ×2）。仅单/双页图片与 PDF 模式生效。
-     * 用视图自身的 min/max scale 兜底 clamp，杜绝 Scale 越界异常。
+     * [G] 双击缩放：缩小态（80%~100%）点一下直接复原到原始大小；否则放大 1 倍（固定 ×2）。
+     * 仅单/双页图片与 PDF 模式生效。用视图自身的 min/max scale 兜底 clamp，杜绝 Scale 越界异常。
      */
     private void performDoubleTapZoom(float x, float y) {
         // 仅单/双页图片与 PDF 模式生效（连续滚动/电子书不双击放大）
         boolean ebookActive = comic != null && comic.isEbook() && ebookWebView != null
                 && ebookWebView.getVisibility() == View.VISIBLE;
         if (isContinuousMode() || ebookActive) {
+            return;
+        }
+        // 同步比较：分屏里不做放大（底层阅读视图已被覆盖层盖住，放大看不见也没意义）
+        if (syncCompareEnabled) {
             return;
         }
 
@@ -5384,7 +5765,7 @@ public class ReaderActivity extends AppCompatActivity {
             float cur = targetView.getScale();
             float minScale = targetView.getMinimumScale();
             float maxScale = targetView.getMaximumScale();
-            float target = Math.min(Math.max(cur * 2.0f, minScale), maxScale);
+            float target = getDoubleTapTargetScale(cur, minScale, maxScale);
             if (target <= cur + 0.01f) return; // 已达上限不重复放大
             targetView.setScale(target, true);
         } else if (comic != null && !comic.isPdf() && comicViewPager != null && readerPagerAdapter != null) {
@@ -5394,7 +5775,7 @@ public class ReaderActivity extends AppCompatActivity {
                 float cur = comicImageView.getScale();
                 float minScale = comicImageView.getMinimumScale();
                 float maxScale = comicImageView.getMaximumScale();
-                float target = Math.min(Math.max(cur * 2.0f, minScale), maxScale);
+                float target = getDoubleTapTargetScale(cur, minScale, maxScale);
                 if (target <= cur + 0.01f) return;
                 comicImageView.setScale(target, true);
                 return;
@@ -5402,7 +5783,7 @@ public class ReaderActivity extends AppCompatActivity {
             float cur = active.getScale();
             float minScale = active.getMinimumScale();
             float maxScale = active.getMaximumScale();
-            float target = Math.min(Math.max(cur * 2.0f, minScale), maxScale);
+            float target = getDoubleTapTargetScale(cur, minScale, maxScale);
             if (target <= cur + 0.01f) return;
             active.setScale(target, true);
         } else {
@@ -5411,10 +5792,21 @@ public class ReaderActivity extends AppCompatActivity {
             float cur = comicImageView.getScale();
             float minScale = comicImageView.getMinimumScale();
             float maxScale = comicImageView.getMaximumScale();
-            float target = Math.min(Math.max(cur * 2.0f, minScale), maxScale);
+            float target = getDoubleTapTargetScale(cur, minScale, maxScale);
             if (target <= cur + 0.01f) return;
             comicImageView.setScale(target, true);
         }
+    }
+
+    /**
+     * 双击目标倍率：缩小态（scale < 1）直接回原始大小 1.0；
+     * 其余按 ×2 放大并夹在视图的 [min, max] 之间（用视图自身范围兜底，杜绝越界异常）。
+     */
+    private float getDoubleTapTargetScale(float cur, float minScale, float maxScale) {
+        if (cur < 1.0f - 0.01f) {
+            return 1.0f;
+        }
+        return Math.min(Math.max(cur * 2.0f, minScale), maxScale);
     }
 
     /**
@@ -5447,6 +5839,10 @@ public class ReaderActivity extends AppCompatActivity {
 
             @Override
             public void onPageSelected(int position) {
+                // 新页恒以原始大小显示：清掉上一页遗留的放大/缩小状态（缩到 80% 后仍可横滑翻页）
+                isZoomed = false;
+                isZoomedOut = false;
+                comicViewPager.setUserInputEnabled(true);
                 // 双页模式下不更新 currentPageIndex（由 loadDoublePage() 处理）
                 if (isDoublePageMode) {
                     return;
@@ -5472,6 +5868,7 @@ public class ReaderActivity extends AppCompatActivity {
             public void onScaleChanged(float scale) {
                 comicViewPager.setUserInputEnabled(scale <= 1.0f);
                 isZoomed = (scale > 1.0f);
+                isZoomedOut = (scale < 1.0f - 0.01f);
             }
         });
 
@@ -5491,6 +5888,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     private void resetZoom() {
         isZoomed = false;
+        isZoomedOut = false;
         if (!isDoublePageMode) {
             comicImageView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             comicImageView.setScale(1.0f, false);
@@ -5901,6 +6299,20 @@ public class ReaderActivity extends AppCompatActivity {
     public void onBackPressed() {
         if (thumbnailOverlayVisible) {
             hideThumbnailOverlay();
+            return;
+        }
+        // 同步态返回键：菜单在前台时先收菜单（hideSettingsMenu/hideMoreMenu 只关浮层，
+        // 不碰同步比较状态），否则退出同步比较
+        if (syncCompareEnabled) {
+            if (isSettingsMenuVisible) {
+                hideSettingsMenu();
+                return;
+            }
+            if (isMoreMenuVisible) {
+                hideMoreMenu();
+                return;
+            }
+            exitSyncCompare();
             return;
         }
         super.onBackPressed();
@@ -6349,6 +6761,8 @@ public class ReaderActivity extends AppCompatActivity {
         applyReaderTextColor();
         // 状态栏透明，其图标亮暗须跟随阅读背景底色（昼夜切换 / 自定义背景色都要同步）
         updateStatusBarIconTone();
+        // 同步比较覆盖层背景：与阅读背景同一口径（暗→黑、亮→白、自定义色优先）
+        applySyncOverlayBackground();
     }
 
     // 应用阅读区自定义文字色：未设置（-1）时回落昼夜默认（夜间白/日间黑）
@@ -6400,6 +6814,9 @@ public class ReaderActivity extends AppCompatActivity {
         if (favoriteStarBottom != null) favoriteStarBottom.setBackgroundResource(chipDrawable);
         // 仅当星标处于「未收藏」态时，底色切换后需同步描边色为当前文字色（已收藏金不受影响）
         updateFavoriteStar();
+        // 同步比较：控制条底色/文字色、分割线颜色都跟页码文字色同口径刷新
+        applySyncControlsStyle();
+        applySyncDividerStyle();
     }
 
     /** 颜色是否偏亮（用于决定页码区底色阴影取深色还是浅色） */
@@ -6665,8 +7082,8 @@ public class ReaderActivity extends AppCompatActivity {
                 fileName = imageFile.getName();
             }
 
-            if (comic.isEbook() || comic.isPdf()) {
-                // 电子书/PDF：单行显示文件夹名（沿用原样式）
+            if (comic.isEbook() || comic.isPdf() || comic.isZip()) {
+                // 电子书/PDF/ZIP：单行显示文件名（zip 页名是缓存内部名，不展示）
                 comicTitleTextView.setText(folderName);
                 comicTitleTextView.setSelected(true); // 启动跑马灯效果
                 comicTitleSubTextView.setVisibility(View.GONE);
@@ -6691,6 +7108,12 @@ public class ReaderActivity extends AppCompatActivity {
         updateStatusBarIconTone();
         updateCompareWindowTopMargin();
         restoreCompareWindowPosition();
+        // 同步比较：控制条位置与分屏几何都跟屏幕方向/尺寸走
+        updateSyncControlsPosition();
+        if (syncCompareEnabled) {
+            applySyncCompareLayout();
+            applySyncFitLayout();
+        }
     }
 
     private void startHideNavigationTimer() {
@@ -6715,6 +7138,85 @@ public class ReaderActivity extends AppCompatActivity {
         // 将触摸事件交给滑动手势检测器，用于打印左/右/上/下滑动日志
         if (swipeGestureDetector != null) {
             swipeGestureDetector.onTouchEvent(event);
+        }
+
+        // 同步比较分割线优先：手势起点落在分割线触摸带上时，DOWN/MOVE/UP(CANCEL) 整段由这里消费
+        // （拖动改分割比例 / 轻点互换两本漫画位置）。按「起点」定死，避免从分割线拖出去后
+        // 后半段掉进翻页逻辑。
+        int syncAction = event.getActionMasked();
+        // 多指手势标记：每次按下清零，过程中出现 ≥2 指即记下（捏合缩小松手后不把抬手当单击/翻页）
+        if (syncAction == MotionEvent.ACTION_DOWN) {
+            touchGestureMulti = false;
+        } else if (event.getPointerCount() >= 2) {
+            touchGestureMulti = true;
+        }
+        if (syncAction == MotionEvent.ACTION_DOWN) {
+            // ★前台浮层优先：帮助遮罩 / 预览宫格总览 / 设置菜单 / 更多菜单在前台时，
+            //   分割线不再抢走拖拽与点击（浮层外点击照常收菜单）。
+            // ★控制条优先：比例拖到 0.2/0.8 极值时分割线触摸带会与控制条纵向重叠，
+            //   命中控制条就让给按钮，避免按钮点击被分割线吞掉。
+            syncDividerTouchActive = syncCompareEnabled
+                    && !isSettingsMenuVisible && !isMoreMenuVisible
+                    && !thumbnailOverlayVisible
+                    && (helpOverlay == null || helpOverlay.getVisibility() != View.VISIBLE)
+                    && !isTouchInSyncControls(event.getX(), event.getY())
+                    // ★分割线触摸带 36dp，比例拖到 0.2 / 0.8 极值时会压住顶栏 / 底栏 / 页码行 / 进度条：
+                    //   这些区域的点击优先（否则按钮点不动）。isPointInView 内部已判 null 与可见性。
+                    && !(topNavigation != null
+                            && isPointInView(event.getX(), event.getY(), topNavigation))
+                    && !(bottomMenu != null
+                            && isPointInView(event.getX(), event.getY(), bottomMenu))
+                    && !(pageInfoDisplay != null
+                            && isPointInView(event.getX(), event.getY(), pageInfoDisplay))
+                    && !(bottomPageInfoDisplay != null
+                            && isPointInView(event.getX(), event.getY(), bottomPageInfoDisplay))
+                    && !(pageSeekBar != null
+                            && isPointInView(event.getX(), event.getY(), pageSeekBar))
+                    && isTouchInSyncDivider(event.getX(), event.getY());
+            if (syncDividerTouchActive) {
+                syncDividerDragging = false;
+                syncDividerDownX = event.getX();
+                syncDividerDownY = event.getY();
+                syncDividerDownSplit = syncSplitRatio;
+                cancelPendingSingleTap();
+                return true;
+            }
+        }
+        if (syncDividerTouchActive) {
+            if (syncAction == MotionEvent.ACTION_MOVE) {
+                float sdx = event.getX() - syncDividerDownX;
+                float sdy = event.getY() - syncDividerDownY;
+                int dividerSlop = compareDragSlop > 0 ? compareDragSlop : compareDpToPx(8);
+                if (!syncDividerDragging
+                        && (Math.abs(sdx) > dividerSlop || Math.abs(sdy) > dividerSlop)) {
+                    syncDividerDragging = true;
+                }
+                if (syncDividerDragging) {
+                    boolean landscape = syncOverlayW > syncOverlayH;
+                    float delta = landscape
+                            ? sdx / (float) Math.max(1, syncOverlayW)
+                            : sdy / (float) Math.max(1, syncOverlayH);
+                    syncSplitRatio = clampSyncSplitRatio(syncDividerDownSplit + delta);
+                    applySyncCompareLayout();
+                }
+                return true;
+            }
+            if (syncAction == MotionEvent.ACTION_UP) {
+                boolean dividerDragged = syncDividerDragging;
+                syncDividerTouchActive = false;
+                syncDividerDragging = false;
+                if (!dividerDragged) {
+                    // 轻点分割线：上下（左右）两本互换位置，分割比例保持不变
+                    toggleSyncCompareSwapped();
+                }
+                return true;
+            }
+            if (syncAction == MotionEvent.ACTION_CANCEL) {
+                syncDividerTouchActive = false;
+                syncDividerDragging = false;
+                return true;
+            }
+            return true;
         }
 
         // 阅读对比悬浮窗优先：手势起点落在窗口内时，DOWN/MOVE/UP(CANCEL) 整段都交回系统正常派发，
@@ -6820,6 +7322,7 @@ public class ReaderActivity extends AppCompatActivity {
 
         // [A] 双指缩放覆盖九宫格任意格：双指时绕过九宫格/翻页判定，直接按当前模式派发
         if (!isSettingsMenuVisible && !isMoreMenuVisible && !isContinuousMode() && !isEbookMode
+                && !syncCompareEnabled
                 && event.getPointerCount() >= 2) {
             // 翻页动画期间同样不把双指手势转给 ViewPager2（理由同 gestureSwallowedByPageGuard）
             if (consumeGestureIfPageTurnInFlight(event)) {
@@ -6882,14 +7385,70 @@ public class ReaderActivity extends AppCompatActivity {
             isTouchInSeekBarArea = isPointInView(event.getX(), event.getY(), pageSeekBar);
         }
 
+        // 同步比较控制条（贴分割线中点的一组小按钮）：命中时同样交给系统派发，
+        // 让「上下交换·左右交换 / 同步翻页 / 按长度适配·按宽度适配 / 退出全屏」四个按钮的点击生效
+        boolean isTouchInSyncControls = isTouchInSyncControls(event.getX(), event.getY());
+
         // 如果点击了导航栏或菜单区域，直接交给系统处理
         // [D.1] 放大态下不提前 return，落到下方 isZoomed 块走 zoomOut 还原
-        if (!isZoomed && (isTouchInTopNavigationArea || isTouchInMenuArea || isTouchInMoreMenu || isTouchInSeekBarArea || isTouchInPageInfoDisplay || isTouchInBottomPageInfoDisplay)) {
+        // ★控制条不受 isZoomed 约束（单独一条支路）：底图被双击/捏合放大时（isZoomed=true 且
+        //   syncCompareEnabled=false），若把它塞进 (!isZoomed || ...) 里，点「同步比较」会掉进
+        //   放大态分支被当成单击 → 只做一次 zoomOut，用户要点第二次才进得去。
+        // ★同步比较中忽略底层放大态：若进同步前底图被放大（isZoomed），这道闸门会把
+        //   页码行 / 底栏的点击全部跳过，直接落到下面的 tap 逻辑（点「退出全屏」没反应）。
+        boolean isTouchInControlBar = isTouchInSyncControls;
+        if (isTouchInControlBar
+                || ((!isZoomed || syncCompareEnabled)
+                    && (isTouchInTopNavigationArea || isTouchInMenuArea || isTouchInMoreMenu
+                        || isTouchInSeekBarArea || isTouchInPageInfoDisplay
+                        || isTouchInBottomPageInfoDisplay))) {
             // 对于进度条区域的触摸，确保进度条获得焦点
             if (isTouchInSeekBarArea) {
                 pageSeekBar.requestFocus();
             }
             return super.dispatchTouchEvent(event);
+        }
+
+        // ===== 同步比较：分屏面板手势 =====
+        // 面板由各自 PhotoView 处理（双指捏合 / 双击放大 / 放大后拖动）；
+        // Activity 继续负责：未放大时单击九宫格翻页、横滑翻页；放大态单击还原缩放。
+        if (syncCompareEnabled) {
+            int syncAct = event.getActionMasked();
+            if (syncAct == MotionEvent.ACTION_DOWN) {
+                syncTouchPhoto = findSyncPhotoAt(event.getX(), event.getY());
+                syncTouchZoomed = isSyncPhotoZoomed(syncTouchPhoto);
+                syncTouchMulti = false;
+                // 手势起点落在哪个面板：「同步翻页」关闭时横滑据此决定翻哪个窗口。
+                // ★这里只定不清（UP 时横滑判定还在后面，清了就会翻回主漫画）
+                syncGestureInComparePanel = isSyncPointInComparePanel(event.getX(), event.getY());
+            } else if (event.getPointerCount() > 1) {
+                syncTouchMulti = true;
+            }
+            // 事件转发给面板 PhotoView（含多指、UP、CANCEL）：保证双击 / 捏合 / 拖动完整。
+            // ★必须先把 Activity 坐标转成面板局部坐标：第二块面板原点不在 (0,0)，
+            //   直接用原事件派发会让捏合 / 双击的焦点整体偏移一个分屏尺寸（放大锚点跑偏）。
+            dispatchSyncTouchToPhoto(syncTouchPhoto, event);
+            if (syncTouchZoomed || syncTouchMulti) {
+                // 放大态或本次手势出现多指：不走九宫格 / 横滑翻页
+                if (syncAct == MotionEvent.ACTION_UP || syncAct == MotionEvent.ACTION_CANCEL) {
+                    boolean tap = syncAct == MotionEvent.ACTION_UP && !syncTouchMulti
+                            && (event.getEventTime() - event.getDownTime()) < 300
+                            && Math.abs(event.getX() - startX) < 20
+                            && Math.abs(event.getY() - startY) < 20;
+                    // ★还原要「等一个双击窗口」再动手：这里若直接 resetSyncPhotoZoom，放大后
+                    //   想再双击放大一档时，第一击抬手就把画面弹回基准（2×→4× 永远到不了）。
+                    //   统一交给 handleTapGesture 的单击/双击分流：真·单击 → 300ms 后由
+                    //   executeSingleTapAction 的同步分支还原；真·双击 → 只放大、不还原。
+                    if (tap) handleTapGesture(event.getX(), event.getY(), event.getDownTime());
+                    syncTouchPhoto = null;
+                    syncTouchZoomed = false;
+                    syncTouchMulti = false;
+                }
+                return true;
+            }
+            if (syncAct == MotionEvent.ACTION_UP || syncAct == MotionEvent.ACTION_CANCEL) {
+                syncTouchPhoto = null;
+            }
         }
 
         // ★翻页动画还没落位：本次手势整段吞掉，既不往下传给 ViewPager2（传下去会让
@@ -6905,7 +7464,7 @@ public class ReaderActivity extends AppCompatActivity {
         // - 中间区域：切换顶部+底部导航（与分页模式一致，顶部状态栏也一起显隐）
         // - 左/右区域：还原缩放倍数（pdfZoomScale 复位到基准 1.0 并重新居中排版）
         // 滑动交给 RecyclerView（点击不翻页、不移动页面）
-        if (isContinuousMode() && event.getAction() == MotionEvent.ACTION_UP) {
+        if (isContinuousMode() && event.getAction() == MotionEvent.ACTION_UP && !touchGestureMulti) {
             long dur = event.getEventTime() - event.getDownTime();
             float dx = event.getX() - startX;
             float dy = event.getY() - startY;
@@ -6918,7 +7477,7 @@ public class ReaderActivity extends AppCompatActivity {
         }
 
         // 放大状态下的处理 - 完全禁用翻页功能（连续滚动模式不使用此逻辑）
-        if (isZoomed && pdfViewMode != 1) {
+        if (isZoomed && pdfViewMode != 1 && !syncCompareEnabled) {
             // 处理单击缩小 - 只有在真正的单击时才缩小，避免滑动后误触
             if (event.getAction() == MotionEvent.ACTION_UP) {
                 // 更精确的单击检测：时间短且移动距离小
@@ -6930,7 +7489,7 @@ public class ReaderActivity extends AppCompatActivity {
 
                 // 只有当触摸时间短且移动距离小时才认为是单击
                 // [C] 阈值 <20 与九宫格/连续模式一致；[G] 统一单击分派（单击→zoomOut，双击→放大）
-                if (tapDuration < 300 && Math.abs(diffX) < 20 && Math.abs(diffY) < 20) {
+                if (!touchGestureMulti && tapDuration < 300 && Math.abs(diffX) < 20 && Math.abs(diffY) < 20) {
                     handleTapGesture(endX, endY, event.getDownTime());
                     return true;
                 }
@@ -6978,6 +7537,14 @@ public class ReaderActivity extends AppCompatActivity {
                 break;
 
             case MotionEvent.ACTION_UP:
+                // 本次手势出现过多指（双指捏合缩小）：缩放已由 PhotoView 处理完，
+                // 剩下的这一下抬手既不算单击（不触发还原/翻页）也不算横滑翻页，只把 UP 继续派发下去收尾
+                if (touchGestureMulti) {
+                    touchGestureMulti = false;
+                    cancelPendingSingleTap();
+                    firstTapUpTime = 0;
+                    break;
+                }
                 // 计算按下到抬起的时间
                 long tapDuration = event.getEventTime() - event.getDownTime();
                 float endX = event.getX();
@@ -6989,7 +7556,7 @@ public class ReaderActivity extends AppCompatActivity {
                 if (Math.abs(diffX) > SWIPE_THRESHOLD && Math.abs(diffX) > Math.abs(diffY)) {
                     // 滑动不是单击：取消待执行单击
                     cancelPendingSingleTap();
-                    firstTapDownTime = 0;
+                    firstTapUpTime = 0;
                     // 连续滚动模式：横滑默认不翻页，直接消费掉（交给 RecyclerView 处理上下滚动）
                     if (isContinuousMode()) {
                         // 连续滚动模式横滑默认不翻页，直接消费（上下滑到边界才提示前后章）
@@ -7000,6 +7567,18 @@ public class ReaderActivity extends AppCompatActivity {
                         return true;
                     }
 
+                    // 同步比较 + 「同步翻页」关闭 + 手势起点在对比漫画面板：只翻对比漫画
+                    // （不调 showPreviousPage / showNextPage，主漫画的页码 / ViewPager2 一概不动）
+                    if (syncCompareEnabled && !syncPagingEnabled && syncGestureInComparePanel) {
+                        if (diffX > 0) {
+                            // 向右滑动 - 对比漫画上一页
+                            syncComparePrevPage();
+                        } else {
+                            // 向左滑动 - 对比漫画下一页
+                            syncCompareNextPage();
+                        }
+                        return true;
+                    }
                     // 左右滑动翻页
                     if (diffX > 0) {
                         // 向右滑动 - 上一页
@@ -7016,7 +7595,7 @@ public class ReaderActivity extends AppCompatActivity {
                     boolean isVertSwipe = Math.abs(diffY) > SWIPE_THRESHOLD && Math.abs(diffY) > Math.abs(diffX);
                     if (isVertSwipe) {
                         cancelPendingSingleTap();
-                        firstTapDownTime = 0;
+                        firstTapUpTime = 0;
                         boolean atTop = !pdfScrollRecycler.canScrollVertically(-1);
                         boolean atBottom = !pdfScrollRecycler.canScrollVertically(1);
                         if (atTop && diffY > 0) {          // 已在顶部且向下滑 → 上一章
@@ -7047,6 +7626,10 @@ public class ReaderActivity extends AppCompatActivity {
         // 连续滚动模式优先判定：进入连续模式时其它阅读视图（双页/单页/WebView）均已隐藏，
         // 必须先在此把事件派发给 pdfScrollRecycler。若先判 isDoublePageMode，当用户曾开启双页/多页模式
         // （该状态会被持久化）时，事件会被误派发给已 GONE 的 doublePageLayout，导致连续滚动完全无法上下滑动。
+        // 同步比较：面板事件已在上方同步块转发给对应面板 PhotoView，不再派发给底层阅读视图
+        if (syncCompareEnabled) {
+            return true;
+        }
         if (isContinuousMode()) {
             // 连续滚动模式：手动派发给 RecyclerView，由其处理上下滑动；
             // 放大后的横向平移由 OnTouchListener 整体平移 RecyclerView 实现，
@@ -7097,6 +7680,7 @@ public class ReaderActivity extends AppCompatActivity {
         compareWindowScaleY = (comicStorage != null)
                 ? comicStorage.loadCompareWindowScaleY() : COMPARE_WINDOW_MIN_SCALE;
         applyCompareWindowSize();
+        applyCompareFullscreenButtonStyle();
         if (comic != null && !comic.isEbook()) {
             if (compareExecutor == null) {
                 compareExecutor = Executors.newSingleThreadExecutor();
@@ -7114,14 +7698,25 @@ public class ReaderActivity extends AppCompatActivity {
      * 回到「空态」：窗口只显示空态图标（点击可选另一本漫画），并清空对比漫画状态。
      */
     private void showCompareEmptyState() {
+        // 回到空态 = 没有对比漫画：同步比较必须一起退出，否则分屏会卡在一半
+        if (syncCompareEnabled) exitSyncCompare();
+        syncCompareSwapped = false;
+        syncCompareLoadPending = false;
         compareComicPath = null;
         compareComic = null;
+        // 空态：同步翻页开关回默认（开）、独立对比页码清空；顶栏「全屏」状态栏一并收起
+        syncPagingEnabled = true;
+        syncComparePageIndex = -1;
+        syncGestureInComparePanel = false;
+        updateCompareStatusBarVisibility();
         compareGeneration++;   // 作废在途的缩略图加载，避免旧图回写
         if (compareWindow == null) {
+            updateSyncControlsVisibility();
             return;
         }
         if (comic == null || comic.isEbook()) {
             compareWindow.setVisibility(View.GONE);
+            updateSyncControlsVisibility();
             return;
         }
         // 清掉在途 Glide 请求并清空图上内容：避免退出对比态后旧回调把旧图刷回来
@@ -7133,6 +7728,7 @@ public class ReaderActivity extends AppCompatActivity {
             compareWindowClose.setVisibility(View.GONE);
         }
         applyCompareWindowVisibility();
+        updateSyncControlsVisibility();
     }
 
     /**
@@ -7144,14 +7740,23 @@ public class ReaderActivity extends AppCompatActivity {
         if (path == null || path.isEmpty()) {
             return;
         }
+        // 换了对比对象：旧的分屏内容不再有效，先退出同步比较（比例保留，等用户再点开关）
+        if (syncCompareEnabled) exitSyncCompare();
+        syncCompareSwapped = false;
+        syncCompareLoadPending = false;
         compareComicPath = path;
         compareComic = null;
+        // 换了对比对象：独立对比页码清空（下次按当前「同步翻页」开关重算起点）
+        syncComparePageIndex = -1;
+        syncGestureInComparePanel = false;
         final int generation = ++compareGeneration;
         if (compareWindow == null) {
+            updateSyncControlsVisibility();
             return;
         }
         if (comic == null || comic.isEbook()) {
             compareWindow.setVisibility(View.GONE);
+            updateSyncControlsVisibility();
             return;
         }
         // 换对比对象：先清掉上一张的图与在途 Glide 请求
@@ -7166,7 +7771,12 @@ public class ReaderActivity extends AppCompatActivity {
         // 进入对比态：对比窗必须可见（用户之前可能点切换按钮把它收起过）
         compareWindowHidden = false;
         applyCompareWindowVisibility();
+        // 对比态：悬浮窗顶部显出「全屏」状态栏（空态时它整条 GONE）
+        updateCompareStatusBarVisibility();
+        // 记一笔「已有在途加载」：同步比较据此去重，不会对同一个对比对象重复 createComicFromPath
+        syncCompareLoadPending = (compareExecutor != null);
         loadCompareThumbnail(path, generation);
+        updateSyncControlsVisibility();
     }
 
     /** 关闭按钮：退出对比态（同时清掉在途缩略图请求），回到空态（悬浮窗本身保留） */
@@ -7211,6 +7821,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (!(rawLp instanceof RelativeLayout.LayoutParams)) return;
         RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) rawLp;
         int gap = Math.round(8 * getResources().getDisplayMetrics().density);
+        // 控制条已改挂到分割线中点上（分屏中才显示，而分屏时悬浮窗本来就隐藏），这里不再为它让位
         int top = getTopNavigationTotalHeight() + gap;
         if (lp.topMargin == top) return;
         lp.topMargin = top;
@@ -7228,7 +7839,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     /**
      * 打开「选择对比漫画」界面：复用浏览模式的目录浏览（目录名 + 绝对路径 + 文件夹/漫画宫格），
-     * 让用户看清文件位置后点选另一本漫画（图片漫画目录 / 本目录漫画 / PDF 文件）。
+     * 让用户看清文件位置后点选另一本漫画（图片漫画目录 / 本目录漫画 / PDF / ZIP 文件）。
      * 不再弹只列标题的列表；电子书文件不参与对比，当前正在阅读的这本不能选。
      */
     private void chooseCompareComic() {
@@ -7329,7 +7940,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (statsView != null) statsView.setTextColor(secondary);
         if (emptyView != null) emptyView.setTextColor(secondary);
 
-        final BrowseScanner scanner = new BrowseScanner();
+        final BrowseScanner scanner = new BrowseScanner(getApplicationContext());
         final BrowseAdapter adapter = new BrowseAdapter(this);
         adapter.setDarkMode(dark);
         final boolean listMode = comicStorage.loadGridViewSize() == 3;
@@ -7337,6 +7948,16 @@ public class ReaderActivity extends AppCompatActivity {
         adapter.setEbookMode(false);
         adapter.setCoverLoader((entry, max, cb) ->
                 scanner.requestFolderCovers(entry, max, cb::onCoversReady));
+        adapter.setZipCoverRequester(entry -> scanner.requestZipCover(entry,
+                (e, covers) -> {
+                    if (covers == null || covers.isEmpty()) return;
+                    e.setCoverPaths(covers);
+                    int pos = comparePickerAdapter != null
+                            ? comparePickerAdapter.indexOfEntry(e) : RecyclerView.NO_POSITION;
+                    if (pos != RecyclerView.NO_POSITION) {
+                        comparePickerAdapter.notifyItemChanged(pos);
+                    }
+                }));
         adapter.setOnEntryClickListener(entry -> onComparePickerEntryClicked(dialog, entry));
         if (recycler != null) {
             recycler.setAdapter(adapter);
@@ -7689,18 +8310,42 @@ public class ReaderActivity extends AppCompatActivity {
      */
     private void applyCompareFeatureState() {
         boolean canShow = comic != null && !comic.isEbook();
-        int toggleVisibility = canShow ? View.VISIBLE : View.GONE;
-        if (compareToggleButton != null) compareToggleButton.setVisibility(toggleVisibility);
-        if (compareToggleButtonBottom != null) compareToggleButtonBottom.setVisibility(toggleVisibility);
+        // 页码行的「显示/隐藏对比窗」按钮：同步比较进行中也整体隐藏（避免与分屏互相打架）
+        updateCompareToggleButtonsVisibility();
         if (!canShow) {
             // 电子书（或没有漫画对象）：清空对比态并隐藏悬浮窗，同时清掉在途缩略图请求
             compareComicPath = null;
             compareComic = null;
             compareGeneration++;
             clearCompareThumbnailRequest();
+            // 同步比较同样不可用：强制退出并清掉在途回调/位图，避免残留分屏
+            syncCompareEnabled = false;
+            syncCompareSwapped = false;
+            syncCompareLoadPending = false;
+            // 「同步翻页」开关回默认（开）、独立对比页码清空、手势归属复位；
+            // 旋转带进来的开关值一并消费掉，别留成「读过却没清零」的脏状态
+            syncPagingEnabled = true;
+            restoredSyncPaging = true;
+            syncComparePageIndex = -1;
+            syncGestureInComparePanel = false;
+            syncOriginalRequestSeq++;
+            syncCompareRequestSeq++;
+            syncOriginalKey = "";
+            syncCompareKey = "";
+            syncDividerTouchActive = false;
+            syncDividerDragging = false;
+            syncTouchPhoto = null;
+            syncTouchZoomed = false;
+            syncTouchMulti = false;
+            clearSyncImage(syncCompareOriginalImage);
+            clearSyncImage(syncCompareCompareImage);
+            if (syncCompareOverlay != null) syncCompareOverlay.setVisibility(View.GONE);
+            if (syncCompareControls != null) syncCompareControls.setVisibility(View.GONE);
             if (compareWindow != null) compareWindow.setVisibility(View.GONE);
             // 按钮虽已 GONE，但隐藏状态可能已复位：同步一次 alpha，避免再显示时还半透明
             updateCompareToggleAppearance();
+            updateCompareStatusBarVisibility();
+            updateSyncControlsVisibility();
             return;
         }
         String inheritedPath = null;
@@ -7709,13 +8354,62 @@ public class ReaderActivity extends AppCompatActivity {
         } catch (Exception e) {
             Log.e(TAG, "ReaderActivity: 读取对比漫画路径失败", e);
         }
+        // 旋转重建（Manifest 无 configChanges，新实例不带 EXTRA_COMPARE_PATH）：
+        // 用 onSaveInstanceState 落下的对比漫画路径补上，对比态与同步比较才能原样恢复
+        if (inheritedPath == null || inheritedPath.isEmpty()) {
+            if (restoredComparePath != null && !restoredComparePath.isEmpty()) {
+                inheritedPath = restoredComparePath;
+            }
+        }
+        restoredComparePath = null;
+        final boolean restoreSyncEnabled = restoredSyncEnabled;
+        restoredSyncEnabled = false;
+        // ★「同步翻页」开关与「旋转前是否在分屏里」无关：退出同步后开关仍保留用户选择
+        //   （exitSyncCompare 不动它），旋转重建时也必须还原回来，否则再点「全屏」开关会变回开。
+        //   所以这里（早于 enterCompareState / enterSyncCompare）无条件消费一次。
+        syncPagingEnabled = restoredSyncPaging;
+        restoredSyncPaging = true;
         // 继承进来的对比漫画：文件/目录已不存在时按空态处理，不留一个无效对比态
         if (inheritedPath != null && !inheritedPath.isEmpty()
                 && !inheritedPath.equals(comic.getPath())
                 && new File(inheritedPath).exists()) {
-            // 互换重建：对比窗必须可见，否则互换后对比对象直接消失
+            // 互换重建 / 旋转恢复：对比窗必须可见，否则互换后对比对象直接消失
             compareWindowHidden = false;
+            // 恢复同步态期间先压住悬浮窗：否则首帧会闪一下，随后又被分屏覆盖层盖住
+            if (restoreSyncEnabled) restoringSyncCompare = true;
             enterCompareState(inheritedPath);
+            if (restoreSyncEnabled) {
+                // 旋转前正处于同步比较：先还原比例 / 互换 / 适配模式（开关已在方法开头还原），
+                // 等主线程布局完成后再进同步态
+                // （enterCompareState 会把 syncCompareSwapped 复位，故这里的赋值必须放在它之后）
+                syncSplitRatio = clampSyncSplitRatio(restoredSyncSplitRatio);
+                syncCompareSwapped = restoredSyncSwapped;
+                syncFitMode = (restoredSyncFitMode == 1) ? 1 : 0;
+                // 独立对比页码复位（「同步翻页」开关已在本方法开头还原，进分屏时按它算对比页起点）
+                syncComparePageIndex = -1;
+                if (mainContainer != null) {
+                    mainContainer.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) {
+                                restoringSyncCompare = false;
+                                return;
+                            }
+                            if (comic == null || comic.isEbook()) {
+                                restoringSyncCompare = false;
+                                return;
+                            }
+                            if (!syncCompareEnabled) enterSyncCompare();
+                            // 解除压制并按正常规则刷新悬浮窗显隐：
+                            // 若 enterSyncCompare 被守卫拒绝（如连续滚动模式），悬浮窗会照常显示出来
+                            restoringSyncCompare = false;
+                            applyCompareWindowVisibility();
+                        }
+                    });
+                } else {
+                    restoringSyncCompare = false;
+                }
+            }
         } else {
             // 打开漫画默认收起对比窗：只有用户点页码行的切换按钮才显示
             compareWindowHidden = true;
@@ -7726,6 +8420,9 @@ public class ReaderActivity extends AppCompatActivity {
         restoreCompareWindowPosition();
         // 隐藏状态刚复位过：把按钮的透明度同步回来
         updateCompareToggleAppearance();
+        // 同步比较控制条的显隐/样式/位置（无对比漫画时整体 GONE）
+        updateSyncControlsVisibility();
+        updateSyncControlsPosition();
     }
 
     /** 保存对比悬浮窗当前位置：以主容器宽高归一化的中心点落盘（跨互换重建/重启保持同一位置） */
@@ -7818,14 +8515,57 @@ public class ReaderActivity extends AppCompatActivity {
         float density = getResources().getDisplayMetrics().density;
         int width = Math.round(COMPARE_WINDOW_BASE_WIDTH_DP * density
                 * clampCompareWindowScale(compareWindowScaleX));
+        // ★总高 = 缩略图区（118dp × 高度比例）+ 顶部状态栏（对比态才占 28dp）：
+        //   状态栏出现/收起都要重算一次，缩略图区高由 LinearLayout 的 weight 吃掉剩下的份额
         int height = Math.round(COMPARE_WINDOW_BASE_HEIGHT_DP * density
-                * clampCompareWindowScale(compareWindowScaleY));
+                * clampCompareWindowScale(compareWindowScaleY)) + compareStatusBarHeightPx();
         ViewGroup.LayoutParams lp = compareWindow.getLayoutParams();
         if (lp == null) return;
         if (lp.width == width && lp.height == height) return;
         lp.width = width;
         lp.height = height;
         compareWindow.setLayoutParams(lp);
+    }
+
+    /**
+     * 对比悬浮窗顶部状态栏当前占用的高度（px）：空态收起为 0，对比态为 28dp。
+     * <p>★未布局时 {@code getHeight()} 还是 0，按 28dp 兜底，否则窗口高度会算少一格。</p>
+     */
+    private int compareStatusBarHeightPx() {
+        if (compareStatusBar == null || compareStatusBar.getVisibility() != View.VISIBLE) return 0;
+        int h = compareStatusBar.getHeight();
+        return (h > 0) ? h : compareDpToPx(28);
+    }
+
+    /**
+     * 悬浮窗顶部状态栏显隐：只有对比态（已选对比漫画）才显示，空态（只有图标）不显示。
+     * <p>状态栏显隐会改变悬浮窗总高，所以跟着重算一次窗口尺寸（缩略图区高度保持不变）。</p>
+     */
+    private void updateCompareStatusBarVisibility() {
+        if (compareStatusBar == null) return;
+        boolean show = compareComicPath != null && !compareComicPath.isEmpty();
+        int v = show ? View.VISIBLE : View.GONE;
+        if (compareStatusBar.getVisibility() == v) return;
+        compareStatusBar.setVisibility(v);
+        applyCompareWindowSize();
+    }
+
+    /**
+     * 顶栏「全屏」按钮样式：与设置弹框「确定」按钮同款蓝底 + 白字 + 圆角 11dp（按钮高 22dp 取一半）+ 加粗。
+     * <p>★每次 setBackground 后都要重设 padding / gravity：Drawable 背景会把 View 的内边距重置成
+     * 它自己的 padding，不重设按钮就会被文字撑得忽宽忽窄（与 applySyncControlButtonStyle 同一个坑）。</p>
+     */
+    private void applyCompareFullscreenButtonStyle() {
+        if (compareFullscreenButton == null) return;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(compareDpToPx(11));
+        bg.setColor(syncBtnBlue());
+        compareFullscreenButton.setBackground(bg);
+        compareFullscreenButton.setTextColor(Color.WHITE);
+        compareFullscreenButton.setTypeface(null, Typeface.BOLD);
+        compareFullscreenButton.setPadding(compareDpToPx(10), 0, compareDpToPx(10), 0);
+        compareFullscreenButton.setGravity(Gravity.CENTER);
     }
 
     /** 缩放比例兜底：夹在 1 倍 ~ 2 倍之间（NaN / 非正数按 1 倍处理） */
@@ -7845,7 +8585,10 @@ public class ReaderActivity extends AppCompatActivity {
     /** 对比窗是否该显示（电子书/无窗口恒隐藏；用户手动收起时也不显示） */
     private void applyCompareWindowVisibility() {
         if (compareWindow == null) return;
-        boolean show = comic != null && !comic.isEbook() && !compareWindowHidden;
+        // 同步比较中：分屏已同时显示两本漫画，悬浮窗必须让位（否则会压在分屏上）；
+        // 旋转恢复同步态的过程中（restoringSyncCompare）也先不显示，避免首帧闪一下
+        boolean show = comic != null && !comic.isEbook() && !compareWindowHidden
+                && !syncCompareEnabled && !restoringSyncCompare;
         compareWindow.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
@@ -8025,8 +8768,11 @@ public class ReaderActivity extends AppCompatActivity {
                 if (baseWpx <= 0f || baseHpx <= 0f) return;
                 float minW = baseWpx * COMPARE_WINDOW_MIN_SCALE;
                 float maxW = baseWpx * COMPARE_WINDOW_MAX_SCALE;
-                float minH = baseHpx * COMPARE_WINDOW_MIN_SCALE;
-                float maxH = baseHpx * COMPARE_WINDOW_MAX_SCALE;
+                // ★纵向基准要加上顶栏状态栏占的高度：窗口总高 = 缩略图区 + 顶栏，
+                //   不加就会在缩放时把顶栏那 28dp 算成缩略图的一部分，越缩越扁
+                float barPx = compareStatusBarHeightPx();
+                float minH = baseHpx * COMPARE_WINDOW_MIN_SCALE + barPx;
+                float maxH = baseHpx * COMPARE_WINDOW_MAX_SCALE + barPx;
 
                 // 横向：先按位移算目标宽度（夹在 1×~2×），再定左边位置。
                 // 优先固定对边；拖动的边顶到容器边时整体平移窗口让该边贴住容器边、窗口继续变大。
@@ -8089,8 +8835,10 @@ public class ReaderActivity extends AppCompatActivity {
                 float baseHpx = COMPARE_WINDOW_BASE_HEIGHT_DP * density;
                 if (baseWpx <= 0f || baseHpx <= 0f) return;
                 // 用最终宽高反算比例（各自夹 1f~2f）：重启/互换重建后按同一比例还原，取整误差 ≤1px
+                // ★纵向先扣掉顶栏状态栏占的高度：比例只描述缩略图区（基准 118dp）
                 compareWindowScaleX = clampCompareWindowScale(appliedW / baseWpx);
-                compareWindowScaleY = clampCompareWindowScale(appliedH / baseHpx);
+                compareWindowScaleY = clampCompareWindowScale(
+                        (appliedH - compareStatusBarHeightPx()) / baseHpx);
                 if (comicStorage != null) {
                     // 只在抬手时落盘：拖动过程零 SharedPreferences 写入
                     comicStorage.saveCompareWindowScale(compareWindowScaleX, compareWindowScaleY);
@@ -8189,7 +8937,13 @@ public class ReaderActivity extends AppCompatActivity {
     private void onCompareThumbnailReady(String path, int generation, Comic loaded,
                                          String imagePath, Bitmap pdfBitmap) {
         if (!isCompareThumbnailStillValid(path, generation)) return;
+        syncCompareLoadPending = false;
         compareComic = loaded;
+        // 对比漫画对象就绪：同步比较下立刻把它的当前页装进分屏。
+        // ★loaded == null（路径失效 / 解析失败）时绝不能再来一次 updateSyncComparePages：
+        //   那里看到 compareComic == null 又会去 loadCompareThumbnail，失败→回调→再加载，死循环。
+        if (loaded != null && syncCompareEnabled) updateSyncComparePages();
+        updateSyncControlsVisibility();
         if (compareWindowImage == null) return;
         if (pdfBitmap != null) {
             compareWindowImage.setImageBitmap(pdfBitmap);
@@ -8368,6 +9122,1168 @@ public class ReaderActivity extends AppCompatActivity {
                     descriptor.close();
                 } catch (Exception e) {
                     Log.e(TAG, "ReaderActivity: 关闭对比 PDF 文件描述符失败", e);
+                }
+            }
+        }
+    }
+
+    // ==================== 同步比较（分屏同时看原漫画与对比漫画） ====================
+
+    /**
+     * 绑定同步比较的视图事件与覆盖层布局监听（findViewById 之后调用一次）。
+     *
+     * <p>分割线不设 OnTouchListener：拖动 / 轻点互换统一由 {@link #dispatchTouchEvent} 处理，
+     * 这样「按下即定死整段手势」的判断与悬浮窗、九宫格翻页等既有逻辑同处一地，不会互相抢事件。</p>
+     */
+    private void setupSyncCompareUi() {
+        if (syncCompareOverlay != null) {
+            syncOverlayLayoutListener = new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    int w = right - left;
+                    int h = bottom - top;
+                    if (w <= 0 || h <= 0) return;
+                    boolean sizeChanged = (w != syncOverlayW || h != syncOverlayH);
+                    syncOverlayW = w;
+                    syncOverlayH = h;
+                    // 只有尺寸真变了才重排（避免布局回调里自增改动引起反复 layout）
+                    if (syncCompareEnabled && sizeChanged) {
+                        applySyncCompareLayout();
+                    }
+                }
+            };
+            syncCompareOverlay.addOnLayoutChangeListener(syncOverlayLayoutListener);
+        }
+        // 面板自身的尺寸监听：applySyncCompareLayout() 里 setLayoutParams 之后，panel 的
+        // getWidth()/getHeight() 还是旧值（首次为 0），「按宽度」的图高必须等真正 layout 完
+        // 再算一次，否则首帧/拖动分割线的每一帧都会用上一帧的宽度算错高度。
+        if (syncCompareOriginalPanel != null) {
+            syncOriginalPanelLayoutListener = new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    onSyncPanelBoundsChanged(syncCompareOriginalPanel,
+                            syncCompareOriginalImage, right - left, bottom - top,
+                            oldRight - oldLeft, oldBottom - oldTop);
+                }
+            };
+            syncCompareOriginalPanel.addOnLayoutChangeListener(syncOriginalPanelLayoutListener);
+        }
+        if (syncCompareComparePanel != null) {
+            syncComparePanelLayoutListener = new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    onSyncPanelBoundsChanged(syncCompareComparePanel,
+                            syncCompareCompareImage, right - left, bottom - top,
+                            oldRight - oldLeft, oldBottom - oldTop);
+                }
+            };
+            syncCompareComparePanel.addOnLayoutChangeListener(syncComparePanelLayoutListener);
+        }
+        if (syncCompareToggleButton != null) {
+            syncCompareToggleButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    // 控制条只在分屏中显示（updateSyncControlsVisibility）、文案恒为「退出全屏」，
+                    // 所以这里只可能是退出；要再进分屏走悬浮窗顶栏的「全屏」
+                    exitSyncCompare();
+                }
+            });
+        }
+        if (syncFitModeButton != null) {
+            syncFitModeButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    // 单键来回切：按长度适配 <-> 按宽度适配（文案/底色由 applySyncControlsStyle 刷新）
+                    setSyncFitMode(syncFitMode == 1 ? 0 : 1);
+                }
+            });
+        }
+        // 控制条尺寸一变（刚显示 / 文案从「按长度适配」换成「按宽度适配」）就重新贴回分割线中点，
+        // 并重排分割线两段线的让位空隙。★只在宽高真的变化时才动：位置变化引出的下一轮布局
+        //   尺寸不变 → 直接 return，不会自我循环。
+        if (syncCompareControls != null) {
+            syncControlsLayoutListener = new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    int w = right - left;
+                    int h = bottom - top;
+                    if (w <= 0 || h <= 0) return;
+                    if (w == oldRight - oldLeft && h == oldBottom - oldTop) return;
+                    if (!syncCompareEnabled) return;
+                    updateSyncControlsPosition();
+                    layoutSyncDividerLines();
+                }
+            };
+            syncCompareControls.addOnLayoutChangeListener(syncControlsLayoutListener);
+        }
+        // 面板 PhotoView 显式开启缩放（默认即 true）：双指捏合 / 双击 / 放大后拖动都由 PhotoView 自己处理
+        if (syncCompareOriginalImage != null) syncCompareOriginalImage.setZoomable(true);
+        if (syncCompareCompareImage != null) syncCompareCompareImage.setZoomable(true);
+        // 双击口径与主阅读器一致：缩小态双击复原到基准大小；否则 ×2 放大并夹在上限内
+        applySyncPhotoDoubleTapListener(syncCompareOriginalImage);
+        applySyncPhotoDoubleTapListener(syncCompareCompareImage);
+        applySyncControlsStyle();
+        applySyncDividerStyle();
+    }
+
+    /** 分割比例兜底：夹在 0.2f ~ 0.8f（NaN 按 0.5 处理）。 */
+    private float clampSyncSplitRatio(float ratio) {
+        if (Float.isNaN(ratio)) return 0.5f;
+        return Math.max(0.2f, Math.min(0.8f, ratio));
+    }
+
+    /**
+     * 把控制条贴到屏幕中央分割线的中点：竖屏=水平居中、垂直居中于水平分割线；
+     * 横屏=垂直居中、水平居中于垂直分割线。
+     *
+     * <p>★控制条宽高由文字决定，刚显示 / 旋转 / 文案变化的那一帧还没测量到（getWidth()<=0）：
+     * 这里量不到就直接返回，不去 post 追下一帧（post 常常跑在 layout 之前，链式排队会空转几百次）。
+     * 真正兜底的是 setupSyncCompareUi() 里注册的布局监听（syncControlsLayoutListener）——
+     * 按钮宽度一变就回调重排。</p>
+     */
+    private void updateSyncControlsPosition() {
+        if (syncCompareControls == null || syncCompareOverlay == null) return;
+        if (syncCompareControls.getVisibility() != View.VISIBLE) return;
+        positionSyncControls();
+    }
+
+    /**
+     * 真正按「分割线中点」摆放控制条：控件尺寸已就绪返回 true；还没测量出宽高返回 false（由调用方补位）。
+     *
+     * <p>中点算法：面板一占 [0, splitPx)、面板二从 splitPx + gap 开始，所以分割线带（1dp 间隙）的
+     * 中点 = splitPx + gap/2；竖屏取 y、横屏取 x，另一轴取屏幕正中。最后加上覆盖层的 left/top
+     * 换成主容器（RelativeLayout）坐标系，再减去控制条自身的半宽/半高即为左/上边距。</p>
+     */
+    private boolean positionSyncControls() {
+        if (syncCompareControls == null || syncCompareOverlay == null) return true;
+        ViewGroup.LayoutParams rawLp = syncCompareControls.getLayoutParams();
+        if (!(rawLp instanceof RelativeLayout.LayoutParams)) return true;
+        int w = syncOverlayW;
+        int h = syncOverlayH;
+        if (w <= 0 || h <= 0) {
+            // 覆盖层还没量到尺寸：等它 layout 后由 applySyncCompareLayout() 补位，这里不排队
+            return true;
+        }
+        int controlsW = syncCompareControls.getWidth();
+        int controlsH = syncCompareControls.getHeight();
+        if (controlsW <= 0 || controlsH <= 0) return false;
+        boolean landscape = w > h;
+        int gap = Math.max(1, compareDpToPx(1));
+        int splitPx = Math.round((landscape ? w : h) * clampSyncSplitRatio(syncSplitRatio));
+        float centerX = landscape ? splitPx + gap / 2f : w / 2f;
+        float centerY = landscape ? h / 2f : splitPx + gap / 2f;
+        centerX += syncCompareOverlay.getLeft();
+        centerY += syncCompareOverlay.getTop();
+        int left = Math.max(0, Math.round(centerX - controlsW / 2f));
+        int top = Math.max(0, Math.round(centerY - controlsH / 2f));
+        RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) rawLp;
+        boolean changed = false;
+        if (lp.getRule(RelativeLayout.ALIGN_PARENT_START) != RelativeLayout.TRUE) {
+            lp.addRule(RelativeLayout.ALIGN_PARENT_START);
+            changed = true;
+        }
+        if (lp.getRule(RelativeLayout.ALIGN_PARENT_TOP) != RelativeLayout.TRUE) {
+            lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            changed = true;
+        }
+        if (lp.leftMargin != left) {
+            lp.leftMargin = left;
+            changed = true;
+        }
+        if (lp.topMargin != top) {
+            lp.topMargin = top;
+            changed = true;
+        }
+        if (changed) syncCompareControls.setLayoutParams(lp);
+        return true;
+    }
+
+    /**
+     * 同步比较控制条的显隐 / 文案 / 样式 / 位置统一刷新。
+     *
+     * <p>控制条已改成「贴着分割线中点的一组小按钮」：只在分屏中（{@link #syncCompareEnabled}）
+     * 显示，未进分屏整条 GONE；四个按钮文案恒定（上下交换·左右交换 / 同步翻页 / 按长度适配·按宽度适配 / 退出全屏），
+     * 不再出现「同步比较」字样。</p>
+     */
+    private void updateSyncControlsVisibility() {
+        boolean canSync = comic != null && !comic.isEbook()
+                && compareComicPath != null && !compareComicPath.isEmpty();
+        boolean show = syncCompareEnabled;
+        if (syncCompareControls != null) {
+            syncCompareControls.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+        if (!canSync && syncCompareEnabled) {
+            // 对比漫画没了却还在同步：退出同步态（exitSyncCompare 内部会再调回本方法）
+            exitSyncCompare();
+            return;
+        }
+        if (syncCompareToggleButton != null) {
+            syncCompareToggleButton.setText("退出全屏");
+        }
+        applySyncControlsStyle();
+        updateSyncControlsPosition();
+        updateCompareWindowTopMargin();
+    }
+
+    /**
+     * 切换「同步翻页」开关。
+     *
+     * <p>开：两窗联动（对比页 = min(主漫画当前页, 对比总页 - 1)），切回的瞬间立刻按当前页重算一次；
+     * 关：以当前对比页为起点各自翻（对比页码已在 syncComparePageIndex 里，画面不动）。</p>
+     */
+    private void setSyncPagingEnabled(boolean on) {
+        syncPagingEnabled = on;
+        if (syncCompareEnabled && compareComic != null) {
+            int totalCompare = compareComic.getTotalPages();
+            if (totalCompare <= 0) {
+                syncComparePageIndex = -1;
+            } else if (on) {
+                // 重新联动：对比面板立刻回到与主漫画同步的那一页
+                syncComparePageIndex = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
+                updateSyncComparePages();
+            } else if (syncComparePageIndex < 0) {
+                // 断开联动：以当前（联动着的）那一页为起点，画面先不动
+                syncComparePageIndex = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
+            }
+        }
+        applySyncControlsStyle();
+    }
+
+    /** 控制条样式：四个按钮一律白字，底色与设置弹框按钮同款（蓝 = 确定键色、灰 = 取消/中性键色）。 */
+    private void applySyncControlsStyle() {
+        if (syncCompareControls == null) return;
+        // 最左：互换键（与轻点分割线等价）= 蓝；竖屏「上下交换」/ 横屏「左右交换」
+        if (syncSwapButton != null) {
+            syncSwapButton.setText(syncCompareControls.getOrientation() == LinearLayout.VERTICAL
+                    ? "左右交换" : "上下交换");
+            applySyncControlButtonStyle(syncSwapButton, syncBtnBlue(), false);
+        }
+        if (syncFitModeButton != null) {
+            syncFitModeButton.setText(syncFitMode == 1 ? "按宽度适配" : "按长度适配");
+        }
+        // 同步翻页开关：选中=蓝（加粗），未选中=灰；文案恒为「同步翻页」
+        if (syncPagingButton != null) {
+            syncPagingButton.setText("同步翻页");
+            applySyncControlButtonStyle(syncPagingButton,
+                    syncPagingEnabled ? syncBtnBlue() : syncBtnGray(), syncPagingEnabled);
+        }
+        // 适配键：蓝（当前档位由文案体现：按长度适配 / 按宽度适配）
+        applySyncControlButtonStyle(syncFitModeButton, syncBtnBlue(), false);
+        // 退出全屏键：蓝
+        applySyncControlButtonStyle(syncCompareToggleButton, syncBtnBlue(), false);
+        // ★文案/字号变化会改按钮宽度：控制条变宽后，贴中点的位置与两段线的让位空隙都得重算
+        if (syncCompareEnabled) {
+            syncCompareControls.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    updateSyncControlsPosition();
+                    layoutSyncDividerLines();
+                }
+            });
+        }
+    }
+
+    /** 控制按钮蓝：直接取设置弹框「确定」按钮同色（@color/dialog_btn_blue）。 */
+    private int syncBtnBlue() {
+        return ContextCompat.getColor(this, R.color.dialog_btn_blue);
+    }
+
+    /** 控制按钮灰（开关未选中态）：直接取设置弹框「取消/中性」按钮同色（@color/dialog_btn_gray）。 */
+    private int syncBtnGray() {
+        return ContextCompat.getColor(this, R.color.dialog_btn_gray);
+    }
+
+    /**
+     * 单个控制按钮样式：白字、10sp、圆角（横排 9dp；竖排按按钮宽度取一半，避免胶囊过圆）。
+     * <ul>
+     *   <li>竖屏（横排）：高 18dp、文字横排一行、左右内边距 6dp；</li>
+     *   <li>横屏（竖排）：每个按钮的文字改成<b>从上到下一列</b>（宽度压到刚好一个汉字，
+     *       四五个字自动折成四五行），高度随字数自适应，按钮列整体骑在竖直分割线上。</li>
+     * </ul>
+     * <p>★每次 setBackground 后都要重设 padding / gravity / 字号：Drawable 背景会把 View 的内边距
+     * 重置成它自己的 padding，不重设按钮就会被文字撑得忽宽忽窄。</p>
+     */
+    private void applySyncControlButtonStyle(TextView button, int bgColor, boolean bold) {
+        if (button == null) return;
+        boolean vertical = syncCompareControls != null
+                && syncCompareControls.getOrientation() == LinearLayout.VERTICAL;
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(10f);
+        button.setTypeface(null, bold ? Typeface.BOLD : Typeface.NORMAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(bgColor);
+        ViewGroup.LayoutParams rawLp = button.getLayoutParams();
+        if (vertical) {
+            // 一字一行：宽度 = 一个汉字宽 + 左右各 2dp，文字自动往下折行（10sp 下 4~5 个字 = 4~5 行）
+            float charWidth = button.getPaint().measureText("按");
+            int w = Math.max(compareDpToPx(14), Math.round(charWidth) + compareDpToPx(4));
+            bg.setCornerRadius(Math.min(compareDpToPx(9), w / 2f));
+            button.setBackground(bg);
+            button.setSingleLine(false);
+            button.setMaxLines(6);
+            button.setPadding(compareDpToPx(2), compareDpToPx(2), compareDpToPx(2), compareDpToPx(2));
+            button.setGravity(Gravity.CENTER);
+            if (rawLp != null) {
+                rawLp.width = w;
+                rawLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                button.setLayoutParams(rawLp);
+            }
+        } else {
+            bg.setCornerRadius(compareDpToPx(9));
+            button.setBackground(bg);
+            button.setSingleLine(true);
+            button.setPadding(compareDpToPx(6), 0, compareDpToPx(6), 0);
+            button.setGravity(Gravity.CENTER);
+            if (rawLp != null) {
+                rawLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                rawLp.height = compareDpToPx(18);
+                button.setLayoutParams(rawLp);
+            }
+        }
+    }
+
+    /** 分割线样式：两段线都用中性灰实色（不再跟随页码文字色 + 半透明：白底白页上根本看不见）。 */
+    private void applySyncDividerStyle() {
+        int dividerColor = 0xFF808080;
+        if (syncDividerLineA != null) {
+            syncDividerLineA.setBackgroundColor(dividerColor);
+        }
+        if (syncDividerLineB != null) {
+            syncDividerLineB.setBackgroundColor(dividerColor);
+        }
+    }
+
+    /** 覆盖层背景：与 applyBackgroundMode 同一口径（暗→黑 / 亮→白 / 自定义阅读背景色优先）。 */
+    private void applySyncOverlayBackground() {
+        if (syncCompareOverlay == null) return;
+        int bgColor;
+        int readerBg = (comicStorage != null) ? comicStorage.loadReaderBgColor() : -1;
+        if (readerBg != -1) {
+            bgColor = readerBg;
+        } else {
+            bgColor = isDarkMode ? Color.BLACK : Color.WHITE;
+        }
+        syncCompareOverlay.setBackgroundColor(bgColor);
+    }
+
+    /** 页码行的「显示/隐藏对比窗」按钮显隐：电子书隐藏；同步比较中也隐藏（分屏已接管对比展示）。 */
+    private void updateCompareToggleButtonsVisibility() {
+        boolean visible = comic != null && !comic.isEbook() && !syncCompareEnabled;
+        int v = visible ? View.VISIBLE : View.GONE;
+        if (compareToggleButton != null) compareToggleButton.setVisibility(v);
+        if (compareToggleButtonBottom != null) compareToggleButtonBottom.setVisibility(v);
+    }
+
+    /** 清掉单个同步比较视图的 Glide 请求并清空内容（Activity 已销毁时 Glide 会抛异常，吞掉即可）。 */
+    private void clearSyncImage(ImageView view) {
+        if (view == null) return;
+        try {
+            Glide.with(this).clear(view);
+        } catch (Exception e) {
+            Log.e(TAG, "ReaderActivity: 清理同步比较图片请求失败", e);
+        }
+        view.setImageDrawable(null);
+    }
+
+    /**
+     * 进入同步比较：把原漫画与对比漫画当前页并排（竖屏上下 / 横屏左右）显示。
+     *
+     * <p>守卫：仅漫画可用、对比漫画路径必须存在、连续滚动模式不支持（主视图被 RecyclerView 接管）。</p>
+     */
+    private void enterSyncCompare() {
+        if (comic == null || comic.isEbook()) return;
+        if (compareComicPath == null || compareComicPath.isEmpty()) return;
+        if (!new File(compareComicPath).exists()) {
+            FileUtils.makeText(this, "对比漫画文件不存在");
+            return;
+        }
+        if (isContinuousMode()) {
+            FileUtils.makeText(this, "连续滚动模式暂不支持同步比较");
+            return;
+        }
+        if (syncCompareEnabled) return;
+        syncCompareEnabled = true;
+        // 对比漫画对象还没建出来：借对比缩略图那条后台链路把它建出来，
+        // 建好后 onCompareThumbnailReady 会再触发 updateSyncComparePages()
+        if (compareComic == null && compareExecutor != null && !syncCompareLoadPending) {
+            syncCompareLoadPending = true;
+            loadCompareThumbnail(compareComicPath, compareGeneration);
+        }
+        // 作废上一轮在途内容加载 + 清掉旧内容，避免上一本的图回写
+        syncOriginalKey = "";
+        syncCompareKey = "";
+        syncOriginalRequestSeq++;
+        syncCompareRequestSeq++;
+        clearSyncImage(syncCompareOriginalImage);
+        clearSyncImage(syncCompareCompareImage);
+        // 面板手势状态复位（避免上一次同步残留的手势归属把新一次点击吞掉）
+        syncTouchPhoto = null;
+        syncTouchZoomed = false;
+        syncTouchMulti = false;
+        syncGestureInComparePanel = false;
+        // 独立对比页码复位：进入时按当前「同步翻页」开关重算起点
+        syncComparePageIndex = -1;
+        if (syncCompareOverlay != null) syncCompareOverlay.setVisibility(View.VISIBLE);
+        applySyncOverlayBackground();
+        applySyncDividerStyle();
+        applySyncCompareLayout();
+        // 两个面板按当前适配档位重设基准倍率（进入时都回到基准/整页视角）
+        applySyncFitLayout();
+        // 悬浮窗与页码行对比开关让位
+        applyCompareWindowVisibility();
+        updateCompareToggleButtonsVisibility();
+        updateSyncControlsVisibility();
+        updateSyncComparePages();
+    }
+
+    /** 退出同步比较：收起覆盖层、清掉两图与在途回调，恢复悬浮窗/页码行按钮。 */
+    private void exitSyncCompare() {
+        if (!syncCompareEnabled) return;
+        // 退出同步要摘掉「面板单击排队的延迟还原」并清掉双击基准：放大态单击面板会排队 300ms 后
+        // 跑 executeSingleTapAction，若这段时间内退出同步，pending 会以 syncCompareEnabled=false
+        // 掉进九宫格误翻一页；firstTapUpTime 残留也会让退出后 300ms 内的下一次点击被当成双击。
+        cancelPendingSingleTap();
+        firstTapUpTime = 0;
+        syncCompareEnabled = false;
+        syncCompareSwapped = false;
+        syncOriginalRequestSeq++;
+        syncCompareRequestSeq++;
+        syncOriginalKey = "";
+        syncCompareKey = "";
+        syncTouchPhoto = null;
+        syncTouchZoomed = false;
+        syncTouchMulti = false;
+        syncGestureInComparePanel = false;
+        syncDividerTouchActive = false;
+        syncDividerDragging = false;
+        // 「同步翻页」开关保持不变（下次进入按它重算）；独立对比页码清空
+        syncComparePageIndex = -1;
+        clearSyncImage(syncCompareOriginalImage);
+        clearSyncImage(syncCompareCompareImage);
+        if (syncCompareOverlay != null) syncCompareOverlay.setVisibility(View.GONE);
+        updateCompareToggleButtonsVisibility();
+        applyCompareWindowVisibility();
+        updateCompareWindowTopMargin();
+        updateSyncControlsVisibility();
+    }
+
+    /** 上下/左右互换原漫画与对比漫画的位置（轻点分割线与控制条互换按钮共用）。 */
+    private void toggleSyncCompareSwapped() {
+        syncCompareSwapped = !syncCompareSwapped;
+        applySyncCompareLayout();
+    }
+
+    /**
+     * 控制条方向跟随分屏方向：竖屏（上下分屏、分割线水平）= 横排一排，互换键叫「上下交换」；
+     * 横屏（左右分屏、分割线竖直）= 竖排一列，互换键叫「左右交换」，整列和竖直分割线贴在一起。
+     * <p>按钮间距方向一并切换：横排用 marginStart（第一个按钮无间距），竖排用 marginTop，
+     * 竖排时子按钮水平居中（各按钮宽度不同也不会左对齐成锯齿）。</p>
+     */
+    private void applySyncControlsOrientation(boolean landscape) {
+        if (syncCompareControls == null) return;
+        int target = landscape ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL;
+        boolean orientationChanged = syncCompareControls.getOrientation() != target;
+        if (orientationChanged) {
+            syncCompareControls.setOrientation(target);
+        }
+        int gap = compareDpToPx(3);
+        int count = syncCompareControls.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = syncCompareControls.getChildAt(i);
+            if (child == null) continue;
+            ViewGroup.LayoutParams rawLp = child.getLayoutParams();
+            if (!(rawLp instanceof LinearLayout.LayoutParams)) continue;
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
+            int wantStart = (!landscape && i > 0) ? gap : 0;
+            int wantTop = (landscape && i > 0) ? gap : 0;
+            int wantGravity = landscape ? Gravity.CENTER_HORIZONTAL : Gravity.NO_GRAVITY;
+            if (lp.getMarginStart() == wantStart && lp.topMargin == wantTop
+                    && lp.gravity == wantGravity) {
+                continue;
+            }
+            lp.setMarginStart(wantStart);
+            lp.topMargin = wantTop;
+            lp.gravity = wantGravity;
+            child.setLayoutParams(lp);
+        }
+        if (syncSwapButton != null) {
+            syncSwapButton.setText(landscape ? "左右交换" : "上下交换");
+        }
+        // 方向真变了：按钮样式要跟着重刷（横排=文字横排一行、竖排=文字从上到下一列）
+        if (orientationChanged) {
+            applySyncControlsStyle();
+        }
+    }
+
+    /**
+     * 按当前比例 / 互换状态重排两个面板与分割线（主线程）。
+     *
+     * <p>竖屏（高 > 宽）上下分屏，横屏左右分屏；长边按 {@link #syncSplitRatio} 切分。
+     * 覆盖层尺寸还没就绪（宽高 ≤ 0）时直接返回，由覆盖层的布局监听在 layout 后补调。</p>
+     */
+    private void applySyncCompareLayout() {
+        if (syncCompareOverlay == null) return;
+        int w = syncCompareOverlay.getWidth();
+        int h = syncCompareOverlay.getHeight();
+        if (w <= 0 || h <= 0) return;
+        syncOverlayW = w;
+        syncOverlayH = h;
+        boolean landscape = w > h;
+        // 控制条跟着分屏方向转：竖屏横排、横屏竖排（并更新互换键文案「上下交换/左右交换」）
+        applySyncControlsOrientation(landscape);
+        int splitPx = Math.round((landscape ? w : h) * clampSyncSplitRatio(syncSplitRatio));
+        int touchHalf = compareDpToPx(18); // 分割线触摸带 36dp，上下各伸出 18dp
+        // 两侧面板之间留 1dp 真间隙，间隙由一条 1dp 实色线填满（白底 / 白页上也看得清）
+        int gap = Math.max(1, compareDpToPx(1));
+
+        FrameLayout firstPanel = syncCompareSwapped ? syncCompareComparePanel : syncCompareOriginalPanel;
+        FrameLayout secondPanel = syncCompareSwapped ? syncCompareOriginalPanel : syncCompareComparePanel;
+        int match = ViewGroup.LayoutParams.MATCH_PARENT;
+        if (!landscape) {
+            applySyncPanelLayout(firstPanel, match, splitPx, 0, 0);
+            applySyncPanelLayout(secondPanel, match, Math.max(1, h - splitPx - gap), 0, splitPx + gap);
+            applySyncPanelLayout(syncCompareDivider, match, compareDpToPx(36), 0, splitPx - touchHalf + gap / 2);
+        } else {
+            applySyncPanelLayout(firstPanel, splitPx, match, 0, 0);
+            applySyncPanelLayout(secondPanel, Math.max(1, w - splitPx - gap), match, splitPx + gap, 0);
+            applySyncPanelLayout(syncCompareDivider, compareDpToPx(36), match, splitPx - touchHalf + gap / 2, 0);
+        }
+        // 分割线画成两段（中间给控制条组让位）+ 控制条贴到分割线中点
+        layoutSyncDividerLines();
+        if (syncCompareEnabled) updateSyncControlsPosition();
+        // 面板尺寸变了：按当前适配档位重设基准倍率（此刻 panel 还是旧尺寸，
+        // 紧随其后的面板 layout 监听会按新尺寸再算一次，属预期）
+        applySyncFitLayout();
+        // ★按钮组宽高由文字决定：首帧 / 旋转 / 文案变化的这一帧还没测量到（getWidth()<=0），
+        //   隔一帧按量到的宽高把两段线与控制条位置再摆一次（同一时刻只排一个，不会自我循环）
+        if (syncCompareEnabled && syncCompareControls != null
+                && syncCompareControls.getVisibility() == View.VISIBLE
+                && !syncControlsPositionPosted) {
+            syncControlsPositionPosted = true;
+            syncCompareControls.post(new Runnable() {
+                @Override
+                public void run() {
+                    syncControlsPositionPosted = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    updateSyncControlsPosition();
+                    layoutSyncDividerLines();
+                }
+            });
+        }
+    }
+
+    /**
+     * 分割线让位给控制条：把线画成两段 1dp 线，中间留出「按钮组半宽/半高 + 8dp」的空隙。
+     * 竖屏=左右两段横线（垂直居中于 36dp 触摸带）；横屏=上下两段竖线（水平居中于触摸带）。
+     *
+     * <p>★线长必须按覆盖层尺寸（{@link #syncOverlayW}/{@link #syncOverlayH}）算，不能读
+     * {@code syncCompareDivider.getWidth()}：applySyncCompareLayout 刚 setLayoutParams 时分割线
+     * 还是上一帧的尺寸（旋转后更明显），读旧值会把线画到带宽之外。</p>
+     */
+    private void layoutSyncDividerLines() {
+        if (syncCompareDivider == null || syncDividerLineA == null || syncDividerLineB == null) return;
+        int w = syncOverlayW;
+        int h = syncOverlayH;
+        if (w <= 0 || h <= 0) return;
+        int gap = Math.max(1, compareDpToPx(1));            // 线粗沿用面板之间的 1dp 间隙
+        int reserve = compareDpToPx(8);                     // 空隙半宽在按钮组半边之外再留 8dp
+        int controlsW = (syncCompareControls != null) ? syncCompareControls.getWidth() : 0;
+        int controlsH = (syncCompareControls != null) ? syncCompareControls.getHeight() : 0;
+        int touchHalfBand = compareDpToPx(36);              // 分割线触摸带（短边）尺寸
+        boolean landscape = w > h;
+        if (!landscape) {
+            // 竖屏：横向两段（A 在左、B 在右），垂直居中于 36dp 触摸带 = 居中于分割线
+            float gapHalf = Math.max(0, controlsW / 2f) + reserve;
+            int aWidth = Math.max(0, Math.round(w / 2f - gapHalf));
+            int bStart = Math.max(0, Math.min(w, Math.round(w / 2f + gapHalf)));
+            int bWidth = Math.max(0, w - bStart);
+            int top = Math.max(0, (touchHalfBand - gap) / 2);
+            applySyncDividerChildLayout(syncDividerLineA, aWidth, gap,
+                    Gravity.START | Gravity.TOP, 0, top);
+            applySyncDividerChildLayout(syncDividerLineB, bWidth, gap,
+                    Gravity.START | Gravity.TOP, bStart, top);
+        } else {
+            // 横屏：纵向两段（A 在上、B 在下），水平居中于 36dp 触摸带 = 居中于分割线
+            float gapHalf = Math.max(0, controlsH / 2f) + reserve;
+            int aHeight = Math.max(0, Math.round(h / 2f - gapHalf));
+            int bStart = Math.max(0, Math.min(h, Math.round(h / 2f + gapHalf)));
+            int bHeight = Math.max(0, h - bStart);
+            int left = Math.max(0, (touchHalfBand - gap) / 2);
+            applySyncDividerChildLayout(syncDividerLineA, gap, aHeight,
+                    Gravity.START | Gravity.TOP, left, 0);
+            applySyncDividerChildLayout(syncDividerLineB, gap, bHeight,
+                    Gravity.START | Gravity.TOP, left, bStart);
+        }
+    }
+
+    /** 设置一个覆盖层子视图（面板 / 分割线）的 FrameLayout 尺寸与左边距、上边距。 */
+    private void applySyncPanelLayout(View view, int width, int height, int leftMargin, int topMargin) {
+        if (view == null) return;
+        ViewGroup.LayoutParams rawLp = view.getLayoutParams();
+        FrameLayout.LayoutParams lp;
+        if (rawLp instanceof FrameLayout.LayoutParams) {
+            lp = (FrameLayout.LayoutParams) rawLp;
+        } else {
+            lp = new FrameLayout.LayoutParams(width, height);
+        }
+        lp.width = width;
+        lp.height = height;
+        lp.leftMargin = leftMargin;
+        lp.topMargin = topMargin;
+        lp.rightMargin = 0;
+        lp.bottomMargin = 0;
+        view.setLayoutParams(lp);
+    }
+
+    /** 设置分割线内部一段线的尺寸、重力与到触摸带左上角的偏移（竖屏横向、横屏纵向）。 */
+    private void applySyncDividerChildLayout(View view, int width, int height, int gravity,
+                                             int leftMargin, int topMargin) {
+        if (view == null) return;
+        ViewGroup.LayoutParams rawLp = view.getLayoutParams();
+        FrameLayout.LayoutParams lp;
+        if (rawLp instanceof FrameLayout.LayoutParams) {
+            lp = (FrameLayout.LayoutParams) rawLp;
+        } else {
+            lp = new FrameLayout.LayoutParams(width, height);
+        }
+        // ★尺寸/位置没变就别 setLayoutParams：按帧补位的那两次调用会白触发一轮 requestLayout
+        if (lp.width == width && lp.height == height && lp.gravity == gravity
+                && lp.leftMargin == leftMargin && lp.topMargin == topMargin) {
+            return;
+        }
+        lp.width = width;
+        lp.height = height;
+        lp.gravity = gravity;
+        lp.leftMargin = leftMargin;
+        lp.topMargin = topMargin;
+        view.setLayoutParams(lp);
+    }
+
+    /**
+     * 应用当前适配档位到两个面板（两个窗口同时适配：各自按自身图片宽高比计算基准倍率）。
+     * <p>PhotoView 的 {@code getScale()} 是相对 FIT_CENTER 基准的倍率，所以两档差别直接落成基准倍率。</p>
+     */
+    private void applySyncFitLayout() {
+        applySyncPanelScale(syncCompareOriginalPanel, syncCompareOriginalImage);
+        applySyncPanelScale(syncCompareComparePanel, syncCompareCompareImage);
+    }
+
+    /**
+     * 单面板基准倍率：
+     * <ul>
+     *   <li>按长度适配（0）：基准 1.0，PhotoView 默认 FIT_CENTER 把整页完整显示在面板内；</li>
+     *   <li>按宽度适配（1）：基准 = max(1, 面板宽×图高/(面板高×图宽))，图片宽度正好铺满面板宽，
+     *       高度超出面板的部分可上下拖动查看。</li>
+     * </ul>
+     * <p>同时把 [base×0.8, base×2, base×4] 设为缩放三档（下限可缩小到基准的 80%、双击放大到中档），
+     * 并复位到基准倍率（即取消已缩放状态）。★{@code setScale} 的入参必须落在 [min, max] 内，
+     * 所以一定先 {@code setScaleLevels} 再 {@code setScale}。</p>
+     */
+    private void applySyncPanelScale(FrameLayout panel, PhotoView photo) {
+        if (panel == null || photo == null) return;
+        int pw = panel.getWidth();
+        int ph = panel.getHeight();
+        if (pw <= 0 || ph <= 0) return;
+        float base = 1f;
+        if (syncFitMode == 1) {
+            Drawable d = photo.getDrawable();
+            if (d != null) {
+                int iw = d.getIntrinsicWidth();
+                int ih = d.getIntrinsicHeight();
+                if (iw > 0 && ih > 0) {
+                    base = Math.max(1f, (pw * (float) ih) / (ph * (float) iw));
+                }
+            }
+        }
+        if (photo == syncCompareOriginalImage) {
+            syncOriginalBaseScale = base;
+        } else {
+            syncCompareBaseScale = base;
+        }
+        // 三档：下限 = 基准 × 0.8（捏合可缩小到原始大小的 80% 并保持），中档 2×、上限 4×
+        photo.setScaleLevels(base * MIN_READER_SCALE, base * 2f, base * 4f);
+        // 焦点显式给「面板局部中心」：setScale(scale, animate) 内部取的是 getRight()/2、getBottom()/2
+        // （等价，因为 PhotoView 在面板内 left/top 恒为 0），但要偏不写清就会被误读成「按父坐标算错了」
+        photo.setScale(base, photo.getWidth() / 2f, photo.getHeight() / 2f, false);
+    }
+
+    /**
+     * 面板尺寸真正变化（>0 且与旧值不同）时按当前档位重设该面板基准倍率。
+     * <p>★拖分割线 / 旋转会让面板尺寸变化，PhotoView 自身 onLayoutChange 会 resetMatrix()
+     * 把额外缩放归 1，必须由这里按当前档位补回来，否则「按宽度」会瞬间退回 FIT_CENTER。</p>
+     */
+    private void onSyncPanelBoundsChanged(FrameLayout panel, PhotoView photo,
+                                          int w, int h, int oldW, int oldH) {
+        if (!syncCompareEnabled) return;
+        if (w <= 0 || h <= 0) return;
+        if (w == oldW && h == oldH) return;
+        applySyncPanelScale(panel, photo);
+    }
+
+    /** 该 PhotoView 是否偏离当前档位基准倍率（放大、或缩小到 80% 都算，单击即还原到基准大小）。 */
+    private boolean isSyncPhotoZoomed(PhotoView photo) {
+        return photo != null && Math.abs(photo.getScale() - getSyncPhotoBaseScale(photo)) > 0.01f;
+    }
+
+    /**
+     * 面板双击：缩小态（scale < 基准）直接复原到基准大小；其余 ×2 放大并夹在上限内。
+     * <p>★必须自定义：PhotoView 默认双击是「<中档→中档 / <上限→上限 / 否则回下限」，
+     * 下限改成基准×0.8 后会在 4× 时双击缩到 80% 而不是回到基准。</p>
+     */
+    private void applySyncPhotoDoubleTapListener(final PhotoView photo) {
+        if (photo == null) return;
+        photo.setOnDoubleTapListener(new GestureDetector.OnDoubleTapListener() {
+            @Override
+            public boolean onSingleTapConfirmed(MotionEvent e) {
+                return false;
+            }
+
+            @Override
+            public boolean onDoubleTap(MotionEvent e) {
+                float cur = photo.getScale();
+                float base = getSyncPhotoBaseScale(photo);
+                float target = (cur < base - 0.01f) ? base
+                        : Math.min(cur * 2f, photo.getMaximumScale());
+                if (target > cur + 0.01f) {
+                    photo.setScale(target, e.getX(), e.getY(), true);
+                }
+                return true;
+            }
+
+            @Override
+            public boolean onDoubleTapEvent(MotionEvent e) {
+                return false;
+            }
+        });
+    }
+
+    /** 该面板的「原始大小」基准倍率（按长度适配 = 1.0；按宽度适配 = applySyncPanelScale 算出的 base）。 */
+    private float getSyncPhotoBaseScale(PhotoView photo) {
+        return (photo == syncCompareOriginalImage) ? syncOriginalBaseScale : syncCompareBaseScale;
+    }
+
+    /** 单击还原：把该面板缩放动画恢复到当前档位基准倍率（原始大小）。 */
+    private void resetSyncPhotoZoom(PhotoView photo) {
+        if (photo == null) return;
+        photo.setScale(getSyncPhotoBaseScale(photo),
+                photo.getWidth() / 2f, photo.getHeight() / 2f, true);
+    }
+
+    /** 切换适配档位（0=按长度 / 1=按宽度）：两个面板一起重设基准倍率 + 刷新控制条文案/底色。 */
+    private void setSyncFitMode(int mode) {
+        syncFitMode = (mode == 1) ? 1 : 0;
+        applySyncFitLayout();
+        applySyncControlsStyle();
+    }
+
+    /**
+     * 触摸点是否落在同步比较控制条（贴分割线中点的一组小按钮）内。
+     * <p>抽成方法是因为两处都要用：① dispatchTouchEvent 里「命中控制条就交给系统派发」；
+     * ② 分割线 DOWN 判定里要排除控制条，否则比例到极值时按钮点击会被分割线吞掉。</p>
+     */
+    private boolean isTouchInSyncControls(float x, float y) {
+        return syncCompareControls != null
+                && syncCompareControls.getVisibility() == View.VISIBLE
+                && isPointInView(x, y, syncCompareControls);
+    }
+
+    /** 触摸点是否落在分割线触摸带上（窗口坐标系，与 dispatchTouchEvent 的坐标同基准）。 */
+    private boolean isTouchInSyncDivider(float x, float y) {
+        View divider = syncCompareDivider;
+        if (divider == null || divider.getVisibility() != View.VISIBLE) return false;
+        if (divider.getWidth() <= 0 || divider.getHeight() <= 0) return false;
+        int[] location = new int[2];
+        divider.getLocationInWindow(location);
+        return x >= location[0] && x <= location[0] + divider.getWidth()
+                && y >= location[1] && y <= location[1] + divider.getHeight();
+    }
+
+    /**
+     * 把 Activity 坐标系的事件转成「面板局部坐标」后再派发给该面板的 PhotoView。
+     *
+     * <p>★直接 {@code photo.dispatchTouchEvent(event)} 虽然能让双击 / 捏合 / 拖动跑起来，但
+     * PhotoView 用的是事件自身的 x/y 做缩放焦点，而第二块面板的原点在 (0, splitPx) 或
+     * (splitPx, 0)，焦点会被整体平移一个分屏尺寸，放大锚点就跑偏了。这里用一份拷贝做偏移，
+     * 原事件保持不动（Activity 自己的九宫格 / 横滑翻页判定仍用窗口坐标）。</p>
+     */
+    private void dispatchSyncTouchToPhoto(PhotoView photo, MotionEvent event) {
+        if (photo == null || event == null) return;
+        View panel = (photo == syncCompareOriginalImage)
+                ? syncCompareOriginalPanel : syncCompareComparePanel;
+        float dx = 0f;
+        float dy = 0f;
+        if (panel != null) {
+            int[] loc = new int[2];
+            panel.getLocationInWindow(loc);
+            dx = loc[0];
+            dy = loc[1];
+        }
+        if (dx == 0f && dy == 0f) {
+            photo.dispatchTouchEvent(event);
+            return;
+        }
+        MotionEvent local = MotionEvent.obtain(event);
+        local.offsetLocation(-dx, -dy);
+        photo.dispatchTouchEvent(local);
+        local.recycle();
+    }
+
+    /** 同步比较：按窗口坐标找落点所在面板的 PhotoView（不在两个面板内返回 null）。 */
+    private PhotoView findSyncPhotoAt(float x, float y) {
+        if (syncCompareOriginalPanel != null
+                && isPointInView(x, y, syncCompareOriginalPanel)) {
+            return syncCompareOriginalImage;
+        }
+        if (syncCompareComparePanel != null
+                && isPointInView(x, y, syncCompareComparePanel)) {
+            return syncCompareCompareImage;
+        }
+        return null;
+    }
+
+    /** 窗口坐标是否落在同步比较的「对比漫画」面板上（未分屏 / 面板为空时恒 false）。 */
+    private boolean isSyncPointInComparePanel(float x, float y) {
+        return syncCompareComparePanel != null
+                && isPointInView(x, y, syncCompareComparePanel);
+    }
+
+    /** 对比漫画翻下一页（仅「同步翻页」关闭时由对比面板的手势触发）。 */
+    private void syncCompareNextPage() {
+        syncCompareStepPage(1);
+    }
+
+    /** 对比漫画翻上一页（仅「同步翻页」关闭时由对比面板的手势触发）。 */
+    private void syncComparePrevPage() {
+        syncCompareStepPage(-1);
+    }
+
+    /**
+     * 只翻对比漫画面板：改独立页码 {@link #syncComparePageIndex} 后重刷内容
+     * （loadSyncImageInto / renderSyncPdfAsync 只重载对比面板）。
+     * <p>★绝不碰主漫画：currentPageIndex / ViewPager2 / 页码信息 / 进度条全部保持原样。</p>
+     */
+    private void syncCompareStepPage(int delta) {
+        if (!syncCompareEnabled || syncPagingEnabled) return;
+        if (compareComic == null) return;
+        int total = compareComic.getTotalPages();
+        if (total <= 0) return;
+        int cur = (syncComparePageIndex < 0)
+                ? Math.max(0, Math.min(currentPageIndex, total - 1))
+                : syncComparePageIndex;
+        int target = cur + delta;
+        if (target < 0 || target >= total) return;   // 到头了：不循环，也不动主漫画
+        syncComparePageIndex = Math.max(0, Math.min(target, total - 1));
+        updateSyncComparePages();
+    }
+
+    /**
+     * 按当前页码刷新同步比较两个面板的内容（主线程）。
+     *
+     * <p>入口：进入同步比较、翻页（{@link #updatePageInfo}）、对比漫画对象就绪
+     * （{@link #onCompareThumbnailReady}）。内容指纹（path@pageIndex）相同则跳过重复加载。</p>
+     */
+    private void updateSyncComparePages() {
+        if (!syncCompareEnabled || comic == null
+                || syncCompareOverlay == null || syncCompareOriginalImage == null) {
+            return;
+        }
+        int total = comic.getTotalPages();
+        int page = Math.max(0, Math.min(currentPageIndex, Math.max(0, total - 1)));
+        // 解码目标宽：取两块面板宽度的较大者（横屏时面板宽只有 overlayW 的一半，
+        // 用 overlayW 会按 2 倍宽解码，纯属浪费内存与解码时间）；面板还没布局时退回 overlayW / 屏幕宽。
+        int targetWidth = 0;
+        if (syncCompareOriginalPanel != null) {
+            targetWidth = Math.max(targetWidth, syncCompareOriginalPanel.getWidth());
+        }
+        if (syncCompareComparePanel != null) {
+            targetWidth = Math.max(targetWidth, syncCompareComparePanel.getWidth());
+        }
+        if (targetWidth <= 0) {
+            targetWidth = (syncOverlayW > 0)
+                    ? syncOverlayW : getResources().getDisplayMetrics().widthPixels;
+        }
+        if (targetWidth < 1) targetWidth = 1;
+
+        // ---------- 原漫画面板 ----------
+        // 先取图片列表：key 里带上「当前索引对应的路径」。图片漫画删除当前页后，同一索引
+        // 指向的文件已经变了 → key 变化 → 面板会重刷（否则会一直显示被删掉的那一页）。
+        // PDF 时该项是 PDF 文件路径（非 0 页取不到则为空串），仍靠 page 区分页。
+        List<String> paths = comic.getImagePaths();
+        final String pageItem = (paths != null && page >= 0 && page < paths.size())
+                ? paths.get(page) : "";
+        final String originalKey = comic.getPath() + "@" + page + "@" + pageItem;
+        if (!originalKey.equals(syncOriginalKey)) {
+            syncOriginalKey = originalKey;
+            // 换页：新图就绪后由 loadSyncImageInto / renderSyncPdfAsync 按当前档位重设基准倍率
+            // （PhotoView 换图会 resetMatrix()，缩放自然回到基准，这里不再手工滚动面板）
+            final int seq = ++syncOriginalRequestSeq;
+            if (comic.isPdf()) {
+                // PDF：imagePaths 的第 0 项就是 PDF 文件本身，后台渲染成位图
+                String pdfPath = (paths != null && !paths.isEmpty()) ? paths.get(0) : null;
+                if (pdfPath == null || pdfPath.isEmpty()) {
+                    clearSyncImage(syncCompareOriginalImage);
+                } else {
+                    renderSyncPdfAsync(pdfPath, page, targetWidth, seq, originalKey, true);
+                }
+            } else {
+                String imagePath = (paths != null && page >= 0 && page < paths.size())
+                        ? paths.get(page) : null;
+                if (imagePath == null || imagePath.isEmpty()) {
+                    clearSyncImage(syncCompareOriginalImage);
+                } else {
+                    loadSyncImageInto(syncCompareOriginalImage,
+                            true, originalKey, imagePath, targetWidth);
+                }
+            }
+        }
+
+        // ---------- 对比漫画面板 ----------
+        if (syncCompareCompareImage == null) return;
+        if (compareComic == null) {
+            // 对比漫画对象还没建出来：触发一次后台加载后先清空，就绪后会自动回来
+            clearSyncImage(syncCompareCompareImage);
+            syncCompareKey = "";
+            if (compareComicPath != null && !compareComicPath.isEmpty()
+                    && compareExecutor != null && !syncCompareLoadPending) {
+                syncCompareLoadPending = true;
+                loadCompareThumbnail(compareComicPath, compareGeneration);
+            }
+            return;
+        }
+        int totalCompare = compareComic.getTotalPages();
+        if (totalCompare <= 0) {
+            clearSyncImage(syncCompareCompareImage);
+            return;
+        }
+        // 对比面板页码：「同步翻页」开=跟主漫画联动（原漫画页超出对比漫画页数时钉在最后一页）；
+        // 关=用对比漫画自己的独立页码（点/滑对比面板只翻它，主漫画页码一概不动）
+        int comparePage;
+        if (syncPagingEnabled) {
+            comparePage = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
+            syncComparePageIndex = comparePage;
+        } else {
+            if (syncComparePageIndex < 0) {
+                syncComparePageIndex = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
+            }
+            comparePage = Math.max(0, Math.min(syncComparePageIndex, totalCompare - 1));
+            syncComparePageIndex = comparePage;
+        }
+        final String compareKey = compareComicPath + "@" + comparePage;
+        if (compareKey.equals(syncCompareKey)) return;
+        syncCompareKey = compareKey;
+        // 换页：对比面板的缩放复位同样由装载回调按当前档位负责（原漫画面板不动）
+        final int compareSeq = ++syncCompareRequestSeq;
+        List<String> comparePaths = compareComic.getImagePaths();
+        if (compareComic.isPdf()) {
+            String pdfPath = (comparePaths != null && !comparePaths.isEmpty()) ? comparePaths.get(0) : null;
+            if (pdfPath == null || pdfPath.isEmpty()) {
+                clearSyncImage(syncCompareCompareImage);
+            } else {
+                renderSyncPdfAsync(pdfPath, comparePage, targetWidth, compareSeq, compareKey, false);
+            }
+        } else {
+            String imagePath = (comparePaths != null && comparePage >= 0 && comparePage < comparePaths.size())
+                    ? comparePaths.get(comparePage) : null;
+            if (imagePath == null || imagePath.isEmpty()) {
+                clearSyncImage(syncCompareCompareImage);
+            } else {
+                loadSyncImageInto(syncCompareCompareImage,
+                        false, compareKey, imagePath, targetWidth);
+            }
+        }
+    }
+
+    /**
+     * 把一张图片装进同步比较面板（Glide，目标宽度按分屏宽度解码以省内存）。
+     * <p>★图片就绪后必须按当前档位重设本面板基准倍率：{@code PhotoView.setImageDrawable} 会
+     * resetMatrix() 把额外缩放归 1，不补这一次「按宽度适配」就看不出来。</p>
+     */
+    private void loadSyncImageInto(final PhotoView target, final boolean original,
+                                   final String key, String path, int targetWidth) {
+        if (target == null || path == null || path.isEmpty()) return;
+        // 换页先清掉上一页的图：否则新图加载期间还显示旧页，看起来像「闪错页」
+        target.setImageDrawable(null);
+        try {
+            Glide.with(this)
+                    .load(path)
+                    .diskCacheStrategy(DiskCacheStrategy.ALL)
+                    .override(Math.max(1, targetWidth), Target.SIZE_ORIGINAL)
+                    .listener(new com.bumptech.glide.request.RequestListener<Drawable>() {
+                        @Override
+                        public boolean onLoadFailed(
+                                com.bumptech.glide.load.engine.GlideException e, Object model,
+                                com.bumptech.glide.request.target.Target<Drawable> t,
+                                boolean isFirstResource) {
+                            return false;
+                        }
+
+                        @Override
+                        public boolean onResourceReady(Drawable resource, Object model,
+                                                       com.bumptech.glide.request.target.Target<Drawable> t,
+                                                       com.bumptech.glide.load.DataSource dataSource,
+                                                       boolean isFirstResource) {
+                            // ★post 一拍：此刻 Glide 还没把 drawable 写进 ImageView，
+                            //   直接重算基准倍率会读到上一张图的尺寸
+                            target.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    if (!syncCompareEnabled) return;
+                                    // 与 PDF 分支同口径：过期回调不得误改面板
+                                    if (original) {
+                                        if (key == null || !key.equals(syncOriginalKey)
+                                                || target != syncCompareOriginalImage) {
+                                            return;
+                                        }
+                                    } else {
+                                        if (key == null || !key.equals(syncCompareKey)
+                                                || target != syncCompareCompareImage) {
+                                            return;
+                                        }
+                                    }
+                                    // 只重设「这张图所属」的面板：换图后 PhotoView 已把额外缩放归 1，
+                                    // 这里按当前档位把基准倍率补回来（视觉上回到基准视角）
+                                    if (original) {
+                                        applySyncPanelScale(syncCompareOriginalPanel, syncCompareOriginalImage);
+                                    } else {
+                                        applySyncPanelScale(syncCompareComparePanel, syncCompareCompareImage);
+                                    }
+                                }
+                            });
+                            return false;
+                        }
+                    })
+                    .into(target);
+        } catch (Exception e) {
+            Log.e(TAG, "ReaderActivity: 加载同步比较图片失败 - 路径: " + path, e);
+        }
+    }
+
+    /**
+     * 后台渲染同步比较用的 PDF 页面位图，回主线程贴到对应面板。
+     *
+     * @param pdfPath     PDF 文件路径
+     * @param pageIndex   目标页（0-based）
+     * @param targetWidth 期望渲染宽度（分屏宽度）
+     * @param seq         本次加载令牌（过期回调据此丢弃）
+     * @param key         内容指纹（与当前 key 不一致即丢弃）
+     * @param original    true=原漫画面板，false=对比漫画面板
+     */
+    private void renderSyncPdfAsync(final String pdfPath, final int pageIndex, final int targetWidth,
+                                    final int seq, final String key, final boolean original) {
+        ExecutorService executor = compareExecutor;
+        if (executor == null) {
+            executor = Executors.newSingleThreadExecutor();
+            compareExecutor = executor;
+        }
+        try {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    Bitmap rendered = null;
+                    try {
+                        rendered = renderPdfSyncPage(pdfPath, pageIndex, targetWidth);
+                    } catch (Exception e) {
+                        Log.e(TAG, "ReaderActivity: 渲染同步比较 PDF 页面失败 - 路径: " + pdfPath, e);
+                    }
+                    final Bitmap result = rendered;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (!syncCompareEnabled) return;
+                            PhotoView target;
+                            if (original) {
+                                if (seq != syncOriginalRequestSeq) return;
+                                if (!key.equals(syncOriginalKey)) return;
+                                target = syncCompareOriginalImage;
+                            } else {
+                                if (seq != syncCompareRequestSeq) return;
+                                if (!key.equals(syncCompareKey)) return;
+                                target = syncCompareCompareImage;
+                            }
+                            if (target == null) return;
+                            if (result == null) {
+                                target.setImageDrawable(null);
+                                return;
+                            }
+                            // ★PhotoView.setImageBitmap 会 resetMatrix() 把额外缩放归 1，
+                            //   所以必须贴图之后再按当前档位重设本面板基准倍率
+                            target.setImageBitmap(result);
+                            if (original) {
+                                applySyncPanelScale(syncCompareOriginalPanel, syncCompareOriginalImage);
+                            } else {
+                                applySyncPanelScale(syncCompareComparePanel, syncCompareCompareImage);
+                            }
+                        }
+                    });
+                }
+            });
+        } catch (Exception e) {
+            // 线程池已关闭（Activity 正在销毁）：忽略即可
+            Log.e(TAG, "ReaderActivity: 提交同步比较 PDF 渲染任务失败", e);
+        }
+    }
+
+    /**
+     * 用 {@link PdfRenderer} 把 PDF 指定页渲染成同步比较用的位图（白纸底色）。
+     *
+     * @param pdfPath     PDF 文件路径
+     * @param pageIndex   目标页（0-based，越界自动裁剪）
+     * @param targetWidth 期望渲染宽度（像素）
+     * @return 位图；文件不存在 / 渲染失败返回 null（调用方清空面板）
+     */
+    private Bitmap renderPdfSyncPage(String pdfPath, int pageIndex, int targetWidth) {
+        ParcelFileDescriptor descriptor = null;
+        PdfRenderer renderer = null;
+        PdfRenderer.Page page = null;
+        try {
+            File file = new File(pdfPath);
+            if (!file.isFile()) return null;
+            descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+            renderer = new PdfRenderer(descriptor);
+            int pageCount = renderer.getPageCount();
+            if (pageCount <= 0) return null;
+            int index = Math.max(0, Math.min(pageIndex, pageCount - 1));
+            page = renderer.openPage(index);
+            if (page.getWidth() <= 0 || page.getHeight() <= 0) return null;
+            int[] size = PdfUtils.fitPageBitmapSize(page.getWidth(), page.getHeight(),
+                    Math.max(1, targetWidth));
+            if (size == null || size.length < 2 || size[0] <= 0 || size[1] <= 0) return null;
+            Bitmap bitmap = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
+            // PDF 是白纸：先擦成白色，避免透明像素在深色背景上变成黑底
+            bitmap.eraseColor(Color.WHITE);
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            return bitmap;
+        } catch (Exception e) {
+            Log.e(TAG, "ReaderActivity: 渲染同步比较 PDF 页面失败 - 路径: " + pdfPath, e);
+            return null;
+        } finally {
+            if (page != null) {
+                try {
+                    page.close();
+                } catch (Exception e) {
+                    Log.e(TAG, "ReaderActivity: 关闭同步比较 PDF 页面失败", e);
+                }
+            }
+            if (renderer != null) {
+                try {
+                    renderer.close();
+                } catch (Exception e) {
+                    Log.e(TAG, "ReaderActivity: 关闭同步比较 PDF 渲染器失败", e);
+                }
+            }
+            if (descriptor != null) {
+                try {
+                    descriptor.close();
+                } catch (Exception e) {
+                    Log.e(TAG, "ReaderActivity: 关闭同步比较 PDF 文件描述符失败", e);
                 }
             }
         }

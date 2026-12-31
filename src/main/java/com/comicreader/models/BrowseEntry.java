@@ -15,8 +15,10 @@ import java.util.List;
  * <ul>
  *   <li>{@link #TYPE_FOLDER} —— 文件夹卡（2×2 封面拼贴）。当前目录的某个子目录满足
  *       「有子目录 / 有 PDF / 图片与其它文件混合」任一条时，就是这个类型；</li>
- *   <li>{@link #TYPE_COMIC} —— 漫画卡。两种来源：① 子目录里「只有图片」→ 整目录算一本图片漫画；
- *       ② 当前目录直接的 PDF 文件（{@link #isPdf()} = true，封面用 PDF 图标）；</li>
+ *   <li>{@link #TYPE_COMIC} —— 漫画卡。来源：① 子目录里「只有图片」→ 整目录算一本图片漫画；
+ *       ② 当前目录直接的 PDF 文件（{@link #isPdf()} = true，封面用 PDF 图标）；
+ *       ③ 当前目录直接的 .zip / .cbz 压缩包（{@link #isZip()} = true，点开自动解压阅读，
+ *       封面先显示压缩包图标，再由后台异步补包内首图）；</li>
  *   <li>{@link #TYPE_CURRENT_DIR_COMIC} —— 「本目录漫画（N 张）」。当前目录<b>直接</b>含图片时
  *       由扫描器插到列表最前，点它读的就是当前目录本身。</li>
  * </ul>
@@ -30,7 +32,7 @@ public class BrowseEntry {
     /** 「本目录漫画（N 张）」：读的是当前目录本身，恒排在列表最前 */
     public static final int TYPE_CURRENT_DIR_COMIC = 2;
 
-    /** 显示名（文件夹名 / 目录名 / PDF 文件名；本目录漫画固定为「本目录漫画」） */
+    /** 显示名（文件夹名 / 目录名 / PDF / zip 文件名；本目录漫画固定为「本目录漫画」） */
     private String name = "";
     /** 绝对路径（统一正斜杠，见 {@link com.comicreader.utils.FileUtils#pathKey(String)}） */
     private String path = "";
@@ -43,6 +45,8 @@ public class BrowseEntry {
     private boolean mobi = false;
     /** TXT 文件条目：仅电子书浏览模式出现，封面用 ic_file，点击走 TXT 阅读器 EbookReaderActivity */
     private boolean txt = false;
+    /** ZIP / CBZ 压缩包漫画条目：来源为当前目录直接的压缩包，点开走 ReaderActivity 自动解压阅读 */
+    private boolean zip = false;
     private long lastModified = 0L;
     /** 字节数：文件条目 = 文件大小；目录条目 = 直接文件大小之和 */
     private long size = 0L;
@@ -122,6 +126,14 @@ public class BrowseEntry {
         this.txt = txt;
     }
 
+    public boolean isZip() {
+        return zip;
+    }
+
+    public void setZip(boolean zip) {
+        this.zip = zip;
+    }
+
     /** 是否电子书文件（EPUB / MOBI / AZW3），点击走 EbookReaderActivity */
     public boolean isEbook() {
         return epub || mobi;
@@ -179,7 +191,7 @@ public class BrowseEntry {
         return type == TYPE_FOLDER;
     }
 
-    /** 是否可阅读条目（图片目录 / 本目录漫画 / PDF / 电子书） */
+    /** 是否可阅读条目（图片目录 / 本目录漫画 / PDF / ZIP / 电子书） */
     public boolean isReadableComic() {
         return type == TYPE_COMIC || type == TYPE_CURRENT_DIR_COMIC;
     }
