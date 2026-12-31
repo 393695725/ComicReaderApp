@@ -418,12 +418,20 @@ public class ReaderActivity extends AppCompatActivity {
     /** 适配档位：0=按长度（整页 FIT_CENTER 适配面板），1=按宽度（基准倍率让图片宽度铺满面板，可上下拖）。 */
     private int syncFitMode = 0;
     /**
-     * 「同步翻页」开关（默认开）：开=两窗联动（对比页 = min(主漫画当前页, 对比总页-1)）；
+     * 「同步翻页」开关（默认开）：开=两窗一起翻（锚点式同步——开启瞬间记下两窗各自所在页，
+     * 之后 对比页 = 锚点对比页 + (主漫画当前页 - 锚点主漫画页)，页码差恒定，不再把对比页对齐成主漫画页号）；
      * 关=点/滑哪个窗口就只翻哪个窗口的漫画（对比页走自己的独立页码）。
      */
     private boolean syncPagingEnabled = true;
-    /** 对比漫画面板的独立页码（只在「同步翻页」关闭时使用；-1=未初始化，按主漫画当前页兜底）。 */
+    /**
+     * 对比漫画面板的页码：开关关时=它自己的独立页码；开关开时=最近一次算出的对比页，
+     * 也用作重新开启时的定锚基准。-1=未初始化（按主漫画当前页兜底）。
+     */
     private int syncComparePageIndex = -1;
+    /** 「同步翻页」锚点：开启那一刻主漫画所在页；-1=未建锚（缺失时按当前页就地建锚）。 */
+    private int syncPagingAnchorMain = -1;
+    /** 「同步翻页」锚点：开启那一刻对比漫画所在页；-1=未建锚。 */
+    private int syncPagingAnchorCompare = -1;
     /**
      * 本次手势起点是否落在对比漫画面板上（DOWN 时按落点定一次）。
      * <p>「同步翻页」关闭时横滑翻页据此决定翻哪个窗口；★不能在 UP 时清掉——横滑判定发生在
@@ -450,6 +458,13 @@ public class ReaderActivity extends AppCompatActivity {
     private TextView syncPagingButton;
     private TextView syncFitModeButton;
     private TextView syncCompareToggleButton;
+    /**
+     * 分屏时的两个页码标签（"当前页/总页数"，1 基）：{@link #syncPageLabelFirst} = 上面板（横屏=左面板）位置，
+     * {@link #syncPageLabelSecond} = 下面板（横屏=右面板）位置。两项都跟「位置」走、不跟漫画走
+     * （互换 {@link #syncCompareSwapped} 后文本对调，见 updateSyncPageLabels()）。
+     */
+    private TextView syncPageLabelFirst;
+    private TextView syncPageLabelSecond;
     /** 覆盖层尺寸缓存（分割线拖动按长边换算比例；也用作 PDF 渲染 / Glide 的目标宽度）。 */
     private int syncOverlayW = 0;
     private int syncOverlayH = 0;
@@ -460,6 +475,12 @@ public class ReaderActivity extends AppCompatActivity {
     private View.OnLayoutChangeListener syncComparePanelLayoutListener;
     // 分割线手势状态（按下时定死 syncDividerTouchActive，整段消费）
     private boolean syncDividerTouchActive = false;
+    /**
+     * 本次手势起点是否落在分屏页码标签上（DOWN 时定一次）。
+     * <p>标签贴着分割线摆（距线 2dp），会与 36dp 分割线触摸带重叠：起点在标签上就整段吞掉事件，
+     * 既不触发「轻点分割线互换两窗」，也不让事件穿透到九宫格翻页 / 面板单击。</p>
+     */
+    private boolean syncLabelTouchActive = false;
     private boolean syncDividerDragging = false;
     private float syncDividerDownX = 0f;
     private float syncDividerDownY = 0f;
@@ -487,6 +508,13 @@ public class ReaderActivity extends AppCompatActivity {
     private int restoredSyncFitMode = 0;
     /** 旋转前「同步翻页」开关状态（默认开；applyCompareFeatureState 开头无条件消费一次）。 */
     private boolean restoredSyncPaging = true;
+    /**
+     * 旋转前「同步翻页」的两个锚点（-1=无）。
+     * <p>★必须随 Bundle 一起转生：转屏后 {@code syncComparePageIndex} 会被复位成 -1，
+     * 锚点若丢失就退回「按当前页重新定锚」→ 两窗页码差被抹平（用户会看到转屏后又对齐了）。</p>
+     */
+    private int restoredSyncAnchorMain = -1;
+    private int restoredSyncAnchorCompare = -1;
     /** 旋转恢复同步比较期间为 true：这段时间对比悬浮窗先不显示，避免首帧闪一下再被分屏盖住。 */
     private boolean restoringSyncCompare = false;
     private static final String STATE_COMPARE_PATH = "reader_state_compare_path";
@@ -495,6 +523,8 @@ public class ReaderActivity extends AppCompatActivity {
     private static final String STATE_SYNC_SWAPPED = "reader_state_sync_swapped";
     private static final String STATE_SYNC_FIT_MODE = "reader_state_sync_fit_mode";
     private static final String STATE_SYNC_PAGING = "reader_state_sync_paging";
+    private static final String STATE_SYNC_ANCHOR_MAIN = "reader_state_sync_anchor_main";
+    private static final String STATE_SYNC_ANCHOR_COMPARE = "reader_state_sync_anchor_compare";
     // 同步比较相关按钮的蓝 / 灰不再写死十六进制：统一在 syncBtnBlue() / syncBtnGray() 里读
     // 「设置弹框按钮」同一组颜色资源（@color/dialog_btn_blue 确定=蓝、@color/dialog_btn_gray 取消/中性=灰），
     // 改设置按钮配色时这里自动跟着变。
@@ -674,6 +704,9 @@ public class ReaderActivity extends AppCompatActivity {
         syncCompareDivider = findViewById(R.id.sync_compare_divider);
         syncDividerLineA = findViewById(R.id.sync_compare_divider_line_a);
         syncDividerLineB = findViewById(R.id.sync_compare_divider_line_b);
+        // 分屏页码标签（覆盖层直接子级，位置由 layoutSyncPageLabels 按横竖屏摆）
+        syncPageLabelFirst = findViewById(R.id.sync_page_label_first);
+        syncPageLabelSecond = findViewById(R.id.sync_page_label_second);
         syncCompareControls = findViewById(R.id.sync_compare_controls);
         syncSwapButton = findViewById(R.id.sync_swap_position_button);
         syncPagingButton = findViewById(R.id.sync_paging_toggle_button);
@@ -730,6 +763,8 @@ public class ReaderActivity extends AppCompatActivity {
             restoredSyncSwapped = savedInstanceState.getBoolean(STATE_SYNC_SWAPPED, false);
             restoredSyncFitMode = savedInstanceState.getInt(STATE_SYNC_FIT_MODE, 0);
             restoredSyncPaging = savedInstanceState.getBoolean(STATE_SYNC_PAGING, true);
+            restoredSyncAnchorMain = savedInstanceState.getInt(STATE_SYNC_ANCHOR_MAIN, -1);
+            restoredSyncAnchorCompare = savedInstanceState.getInt(STATE_SYNC_ANCHOR_COMPARE, -1);
         }
 
         // ★压缩包漫画是重 IO：绝不在主线程同步解压整包。
@@ -1388,6 +1423,10 @@ public class ReaderActivity extends AppCompatActivity {
         outState.putBoolean(STATE_SYNC_SWAPPED, syncCompareSwapped);
         outState.putInt(STATE_SYNC_FIT_MODE, syncFitMode);
         outState.putBoolean(STATE_SYNC_PAGING, syncPagingEnabled);
+        // 「同步翻页」的页码差靠这两个锚点转生：转屏后 syncComparePageIndex 会复位成 -1，
+        // 锚点不落盘就只能按当前页重新定锚 → 页码差被抹平
+        outState.putInt(STATE_SYNC_ANCHOR_MAIN, syncPagingAnchorMain);
+        outState.putInt(STATE_SYNC_ANCHOR_COMPARE, syncPagingAnchorCompare);
     }
 
     private void loadCurrentPage() {
@@ -2880,6 +2919,7 @@ public class ReaderActivity extends AppCompatActivity {
         syncTouchMulti = false;
         syncDividerTouchActive = false;
         syncDividerDragging = false;
+        syncLabelTouchActive = false;
         clearSyncImage(syncCompareOriginalImage);
         clearSyncImage(syncCompareCompareImage);
         if (syncCompareOverlay != null && syncOverlayLayoutListener != null) {
@@ -2911,9 +2951,13 @@ public class ReaderActivity extends AppCompatActivity {
         syncPagingButton = null;
         syncFitModeButton = null;
         syncCompareToggleButton = null;
+        syncPageLabelFirst = null;
+        syncPageLabelSecond = null;
         syncGestureInComparePanel = false;
         syncControlsPositionPosted = false;
         syncComparePageIndex = -1;
+        syncPagingAnchorMain = -1;
+        syncPagingAnchorCompare = -1;
 
         // 清理 WebView 资源
         if (ebookWebView != null) {
@@ -3532,7 +3576,12 @@ public class ReaderActivity extends AppCompatActivity {
         }
         updateFavoriteStar();
         // 同步比较：页码一变（点击 / 横滑 / 进度条 / 目录 / 缩略图总览）两窗内容一起换
-        if (syncCompareEnabled) updateSyncComparePages();
+        if (syncCompareEnabled) {
+            updateSyncComparePages();
+            // 页码标签跟「位置」走：即使对比漫画对象还没就绪（updateSyncComparePages 早退），
+            // 主漫画这一侧的标签也必须跟着翻页刷新
+            updateSyncPageLabels();
+        }
     }
 
     /** 同步顶部/底部页码行收藏星标状态：实心金黄=已收藏，描边（随昼夜文字色）=未收藏；电子书隐藏。 */
@@ -7150,6 +7199,22 @@ public class ReaderActivity extends AppCompatActivity {
         } else if (event.getPointerCount() >= 2) {
             touchGestureMulti = true;
         }
+        // 页码标签不参与任何手势：整段吞掉（避免标签与 36dp 分割线触摸带重叠时，
+        // 点标签被当作轻点分割线互换两窗；也不让事件穿透触发翻页/面板单击）
+        // ★必须排在下面的分割线判定之前 return：只把标签排除出分割线判断是不够的，
+        //   那样事件会继续往下走，落进九宫格翻页 / 面板单击。
+        if (syncAction == MotionEvent.ACTION_DOWN) {
+            syncLabelTouchActive = isTouchOnSyncPageLabel(event.getX(), event.getY());
+            if (syncLabelTouchActive) {
+                cancelPendingSingleTap();
+                return true;
+            }
+        } else if (syncLabelTouchActive) {
+            if (syncAction == MotionEvent.ACTION_UP || syncAction == MotionEvent.ACTION_CANCEL) {
+                syncLabelTouchActive = false;
+            }
+            return true;
+        }
         if (syncAction == MotionEvent.ACTION_DOWN) {
             // ★前台浮层优先：帮助遮罩 / 预览宫格总览 / 设置菜单 / 更多菜单在前台时，
             //   分割线不再抢走拖拽与点击（浮层外点击照常收菜单）。
@@ -7707,6 +7772,9 @@ public class ReaderActivity extends AppCompatActivity {
         // 空态：同步翻页开关回默认（开）、独立对比页码清空；顶栏「全屏」状态栏一并收起
         syncPagingEnabled = true;
         syncComparePageIndex = -1;
+        // 「同步翻页」锚点一并清空：没有对比漫画就不该留着上一本的页码差
+        syncPagingAnchorMain = -1;
+        syncPagingAnchorCompare = -1;
         syncGestureInComparePanel = false;
         updateCompareStatusBarVisibility();
         compareGeneration++;   // 作废在途的缩略图加载，避免旧图回写
@@ -7748,6 +7816,9 @@ public class ReaderActivity extends AppCompatActivity {
         compareComic = null;
         // 换了对比对象：独立对比页码清空（下次按当前「同步翻页」开关重算起点）
         syncComparePageIndex = -1;
+        // 换了对比对象：「同步翻页」锚点必须一起清（旧漫画的页码差对新漫画毫无意义）
+        syncPagingAnchorMain = -1;
+        syncPagingAnchorCompare = -1;
         syncGestureInComparePanel = false;
         final int generation = ++compareGeneration;
         if (compareWindow == null) {
@@ -8327,6 +8398,11 @@ public class ReaderActivity extends AppCompatActivity {
             syncPagingEnabled = true;
             restoredSyncPaging = true;
             syncComparePageIndex = -1;
+            // 旋转带进来的「同步翻页」锚点也一并消费掉，别留成「读过却没清零」的脏状态
+            restoredSyncAnchorMain = -1;
+            restoredSyncAnchorCompare = -1;
+            syncPagingAnchorMain = -1;
+            syncPagingAnchorCompare = -1;
             syncGestureInComparePanel = false;
             syncOriginalRequestSeq++;
             syncCompareRequestSeq++;
@@ -8369,6 +8445,12 @@ public class ReaderActivity extends AppCompatActivity {
         //   所以这里（早于 enterCompareState / enterSyncCompare）无条件消费一次。
         syncPagingEnabled = restoredSyncPaging;
         restoredSyncPaging = true;
+        // 旋转带进来的「同步翻页」锚点：先取成局部变量并清零 restored 字段，
+        // 只有真的恢复到分屏态（restoreSyncEnabled）时才赋回实例字段，否则保持 -1 按当前页重新定锚
+        final int anchorMainToRestore = restoredSyncAnchorMain;
+        final int anchorCompareToRestore = restoredSyncAnchorCompare;
+        restoredSyncAnchorMain = -1;
+        restoredSyncAnchorCompare = -1;
         // 继承进来的对比漫画：文件/目录已不存在时按空态处理，不留一个无效对比态
         if (inheritedPath != null && !inheritedPath.isEmpty()
                 && !inheritedPath.equals(comic.getPath())
@@ -8387,6 +8469,13 @@ public class ReaderActivity extends AppCompatActivity {
                 syncFitMode = (restoredSyncFitMode == 1) ? 1 : 0;
                 // 独立对比页码复位（「同步翻页」开关已在本方法开头还原，进分屏时按它算对比页起点）
                 syncComparePageIndex = -1;
+                // 转屏前的「同步翻页」页码差靠这两个锚点原样带回来：之后 post 的 enterSyncCompare()
+                // 刻意不动锚点，resolveSyncComparePage() 才能按锚点算出正确的对比页
+                // （两个锚点都有效才恢复：只有一个有效时宁可重新定锚，也不要半个锚算出错页码）
+                if (anchorMainToRestore >= 0 && anchorCompareToRestore >= 0) {
+                    syncPagingAnchorMain = anchorMainToRestore;
+                    syncPagingAnchorCompare = anchorCompareToRestore;
+                }
                 if (mainContainer != null) {
                     mainContainer.post(new Runnable() {
                         @Override
@@ -8400,6 +8489,13 @@ public class ReaderActivity extends AppCompatActivity {
                                 return;
                             }
                             if (!syncCompareEnabled) enterSyncCompare();
+                            if (!syncCompareEnabled) {
+                                // enterSyncCompare 被守卫拒绝（连续滚动模式 / 对比文件缺失等）：
+                                // 上一世恢复进来的「同步翻页」锚点必须立刻丢掉，
+                                // 否则残留到下次手动进全屏，会按旧漫画的页码差定锚
+                                syncPagingAnchorMain = -1;
+                                syncPagingAnchorCompare = -1;
+                            }
                             // 解除压制并按正常规则刷新悬浮窗显隐：
                             // 若 enterSyncCompare 被守卫拒绝（如连续滚动模式），悬浮窗会照常显示出来
                             restoringSyncCompare = false;
@@ -8942,7 +9038,11 @@ public class ReaderActivity extends AppCompatActivity {
         // 对比漫画对象就绪：同步比较下立刻把它的当前页装进分屏。
         // ★loaded == null（路径失效 / 解析失败）时绝不能再来一次 updateSyncComparePages：
         //   那里看到 compareComic == null 又会去 loadCompareThumbnail，失败→回调→再加载，死循环。
-        if (loaded != null && syncCompareEnabled) updateSyncComparePages();
+        if (loaded != null && syncCompareEnabled) {
+            updateSyncComparePages();
+            // 对比漫画对象就绪：页码标签里那一侧从「--」变成真实页码
+            updateSyncPageLabels();
+        }
         updateSyncControlsVisibility();
         if (compareWindowImage == null) return;
         if (pdfBitmap != null) {
@@ -9228,6 +9328,7 @@ public class ReaderActivity extends AppCompatActivity {
         applySyncPhotoDoubleTapListener(syncCompareCompareImage);
         applySyncControlsStyle();
         applySyncDividerStyle();
+        applySyncPageLabelStyle();
     }
 
     /** 分割比例兜底：夹在 0.2f ~ 0.8f（NaN 按 0.5 处理）。 */
@@ -9332,8 +9433,11 @@ public class ReaderActivity extends AppCompatActivity {
     /**
      * 切换「同步翻页」开关。
      *
-     * <p>开：两窗联动（对比页 = min(主漫画当前页, 对比总页 - 1)），切回的瞬间立刻按当前页重算一次；
-     * 关：以当前对比页为起点各自翻（对比页码已在 syncComparePageIndex 里，画面不动）。</p>
+     * <p>开：两窗一起翻（<b>锚点式</b>）——此刻分别记下两窗各自所在页作为锚点，之后
+     * 对比页 = clamp(锚点对比页 + (主漫画当前页 - 锚点主漫画页), 0, 对比总页-1)，
+     * 即<b>页码差恒定</b>；开启瞬间不再把对比页改写成主漫画页号（两个窗口各自停在原来那一页）。
+     * 关闭后再开启会用「当时的当前页」重新定锚。</p>
+     * <p>关：丢弃锚点，对比页停在当前显示的这一页（画面不动），之后点/滑哪个窗口就只翻哪个窗口。</p>
      */
     private void setSyncPagingEnabled(boolean on) {
         syncPagingEnabled = on;
@@ -9341,16 +9445,40 @@ public class ReaderActivity extends AppCompatActivity {
             int totalCompare = compareComic.getTotalPages();
             if (totalCompare <= 0) {
                 syncComparePageIndex = -1;
+                syncPagingAnchorMain = -1;
+                syncPagingAnchorCompare = -1;
             } else if (on) {
-                // 重新联动：对比面板立刻回到与主漫画同步的那一页
-                syncComparePageIndex = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
+                // 开启瞬间定锚：两窗各自停在当前页，只记住「页码差」
+                int mainPage = currentClampedMainPage();
+                int base = (syncComparePageIndex >= 0)
+                        ? syncComparePageIndex
+                        : Math.min(mainPage, totalCompare - 1);
+                syncPagingAnchorMain = mainPage;
+                syncPagingAnchorCompare = Math.max(0, Math.min(base, totalCompare - 1));
+                syncComparePageIndex = syncPagingAnchorCompare;
                 updateSyncComparePages();
-            } else if (syncComparePageIndex < 0) {
-                // 断开联动：以当前（联动着的）那一页为起点，画面先不动
-                syncComparePageIndex = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
+            } else {
+                // 断开联动：丢锚（下次开启重新取当前页），对比页保持当前显示的那一页，画面先不动
+                syncPagingAnchorMain = -1;
+                syncPagingAnchorCompare = -1;
+                if (syncComparePageIndex < 0) {
+                    syncComparePageIndex = Math.max(0,
+                            Math.min(currentClampedMainPage(), totalCompare - 1));
+                }
             }
+        } else {
+            // 不在分屏 / 对比漫画未就绪：锚点一律丢弃
+            syncPagingAnchorMain = -1;
+            syncPagingAnchorCompare = -1;
         }
         applySyncControlsStyle();
+        updateSyncPageLabels();
+    }
+
+    /** 主漫画当前页（已 clamp 到 [0, 总页数-1]，总页数未知时按 0 兜底）——锚点与标签共用的取数口径。 */
+    private int currentClampedMainPage() {
+        int totalMain = (comic != null) ? comic.getTotalPages() : 0;
+        return Math.max(0, Math.min(currentPageIndex, Math.max(0, totalMain - 1)));
     }
 
     /** 控制条样式：四个按钮一律白字，底色与设置弹框按钮同款（蓝 = 确定键色、灰 = 取消/中性键色）。 */
@@ -9459,6 +9587,126 @@ public class ReaderActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 页码标签样式：与分割线按钮同款小字（10sp 白字 / 左右 6dp 内边距 / 9dp 圆角），
+     * 底色取灰（{@link #syncBtnGray()}，与未选中的「同步翻页」按钮同色），高 18dp。
+     * <p>★setBackground 会把 View 的内边距重置成背景自己的 padding，所以 setPadding 必须写在
+     * setBackground 之后（与 {@link #applySyncControlButtonStyle} 同一个坑）。</p>
+     */
+    private void applySyncPageLabelStyle() {
+        TextView[] labels = {syncPageLabelFirst, syncPageLabelSecond};
+        for (TextView label : labels) {
+            if (label == null) continue;
+            label.setTextColor(Color.WHITE);
+            label.setTextSize(10f);
+            label.setTypeface(null, Typeface.NORMAL);
+            label.setSingleLine(true);
+            label.setIncludeFontPadding(false);
+            label.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.RECTANGLE);
+            bg.setColor(syncBtnGray());
+            bg.setCornerRadius(compareDpToPx(9));
+            label.setBackground(bg);
+            label.setPadding(compareDpToPx(6), 0, compareDpToPx(6), 0);
+        }
+    }
+
+    /**
+     * 摆两个页码标签：贴分割线两侧、跟面板位置走（first=上面板/左面板，second=下面板/右面板）。
+     * <ul>
+     *   <li>竖屏（分割线水平，{@code splitPx} 是 y 坐标，线在
+     *       {@code [splitPx, splitPx+gap]}）：两个都贴屏幕左侧——
+     *       first 在上窗左下角（{@code y = splitPx - 18dp - 2dp}），
+     *       second 在下窗左上角（{@code y = splitPx + gap + 2dp}）；</li>
+     *   <li>横屏（分割线竖直，{@code splitPx} 是 x 坐标，线在
+     *       {@code [splitPx, splitPx+gap]}）：两个都贴屏幕底部——
+     *       first 在左窗右下角（右边缘落在分割线左侧 2dp），
+     *       second 在右窗左下角（左边缘落在分割线右侧 {@code gap + 2dp}）。</li>
+     * </ul>
+     * <p>★{@code lineGap} 恒为 2dp：标签必须<b>紧贴分割线</b>（贴角），不为了避开 36dp 触摸带往外挪。
+     * 落在标签上的手势由 {@link #dispatchTouchEvent} 用 {@link #isTouchOnSyncPageLabel} 整段吞掉，
+     * 因此<b>点标签不会触发「轻点分割线互换两窗」，也不会穿透成翻页 / 面板单击</b>。</p>
+     * <p>★四个 margin 与 gravity 每次全部显式赋值，只有真变了才 setLayoutParams（避免无谓重排）。</p>
+     */
+    private void layoutSyncPageLabels(boolean landscape, int w, int h, int splitPx, int gap) {
+        if (syncPageLabelFirst == null || syncPageLabelSecond == null) return;
+        int labelH = compareDpToPx(18);
+        int edge = compareDpToPx(4);      // 贴边内缩 4dp：靠近屏幕边而不死贴
+        int lineGap = compareDpToPx(2);   // 与分割线之间留 2dp：紧贴分割线（误触由 dispatchTouchEvent 吞掉）
+        if (!landscape) {
+            // 竖屏：上窗左下角 / 下窗左上角，都贴屏幕左侧
+            applySyncPageLabelLayout(syncPageLabelFirst, Gravity.START | Gravity.TOP,
+                    edge, Math.max(0, splitPx - labelH - lineGap), 0, 0, labelH);
+            applySyncPageLabelLayout(syncPageLabelSecond, Gravity.START | Gravity.TOP,
+                    edge, Math.min(Math.max(0, h - labelH), splitPx + gap + lineGap), 0, 0, labelH);
+        } else {
+            // 横屏：左窗右下角 / 右窗左下角，都贴屏幕底部
+            applySyncPageLabelLayout(syncPageLabelFirst, Gravity.END | Gravity.BOTTOM,
+                    0, 0, Math.max(0, w - splitPx + lineGap), edge, labelH);
+            applySyncPageLabelLayout(syncPageLabelSecond, Gravity.START | Gravity.BOTTOM,
+                    splitPx + gap + lineGap, 0, 0, edge, labelH);
+        }
+    }
+
+    /** 给一个页码标签设 FrameLayout 的 gravity + 四个 margin + 高度（值都没变就跳过 setLayoutParams）。 */
+    private void applySyncPageLabelLayout(View view, int gravity, int leftMargin, int topMargin,
+                                          int rightMargin, int bottomMargin, int height) {
+        if (view == null) return;
+        ViewGroup.LayoutParams rawLp = view.getLayoutParams();
+        FrameLayout.LayoutParams lp;
+        if (rawLp instanceof FrameLayout.LayoutParams) {
+            lp = (FrameLayout.LayoutParams) rawLp;
+        } else {
+            lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, height);
+        }
+        if (lp.gravity == gravity
+                && lp.leftMargin == leftMargin && lp.topMargin == topMargin
+                && lp.rightMargin == rightMargin && lp.bottomMargin == bottomMargin
+                && lp.width == ViewGroup.LayoutParams.WRAP_CONTENT
+                && lp.height == height) {
+            return;
+        }
+        lp.gravity = gravity;
+        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.height = height;
+        lp.leftMargin = leftMargin;
+        lp.topMargin = topMargin;
+        lp.rightMargin = rightMargin;
+        lp.bottomMargin = bottomMargin;
+        view.setLayoutParams(lp);
+    }
+
+    /**
+     * 刷新两个页码标签（{@code 当前页/总页数}，1 基）：文字跟「位置」走——
+     * {@link #syncPageLabelFirst} 永远是上面板（横屏=左面板）的页码，
+     * 互换（{@link #syncCompareSwapped}）后两个文本对调。
+     * <p>★绝不在这里调 updateSyncComparePages()：会互相触发成环。覆盖层 GONE 时标签随父容器隐藏，
+     * 所以非分屏态直接返回，不做额外显隐管理。</p>
+     */
+    private void updateSyncPageLabels() {
+        if (!syncCompareEnabled) return;
+        if (syncPageLabelFirst == null || syncPageLabelSecond == null) return;
+        int totalMain = (comic != null) ? comic.getTotalPages() : 0;
+        String mainText = "--";
+        if (totalMain > 0) {
+            int mainPage = Math.max(0, Math.min(currentPageIndex, totalMain - 1));
+            mainText = (mainPage + 1) + "/" + totalMain;
+        }
+        int totalCompare = (compareComic != null) ? compareComic.getTotalPages() : 0;
+        int compareIdx = resolveSyncComparePage();
+        String compareText = (totalCompare > 0 && compareIdx >= 0)
+                ? (compareIdx + 1) + "/" + totalCompare : "--";
+        String firstText = syncCompareSwapped ? compareText : mainText;
+        String secondText = syncCompareSwapped ? mainText : compareText;
+        if (!firstText.equals(String.valueOf(syncPageLabelFirst.getText()))) {
+            syncPageLabelFirst.setText(firstText);
+        }
+        if (!secondText.equals(String.valueOf(syncPageLabelSecond.getText()))) {
+            syncPageLabelSecond.setText(secondText);
+        }
+    }
+
     /** 覆盖层背景：与 applyBackgroundMode 同一口径（暗→黑 / 亮→白 / 自定义阅读背景色优先）。 */
     private void applySyncOverlayBackground() {
         if (syncCompareOverlay == null) return;
@@ -9527,7 +9775,11 @@ public class ReaderActivity extends AppCompatActivity {
         syncTouchZoomed = false;
         syncTouchMulti = false;
         syncGestureInComparePanel = false;
+        // 页码标签触摸归属复位（避免上一次同步残留把新一次点击吞掉）
+        syncLabelTouchActive = false;
         // 独立对比页码复位：进入时按当前「同步翻页」开关重算起点
+        // ★这里刻意不清「同步翻页」锚点：旋转恢复流程先赋回锚点、再 post 调本方法，
+        //   在这里清掉就会把转屏前的页码差抹平（清锚点由 exitSyncCompare / 换对比对象 / 空态负责）
         syncComparePageIndex = -1;
         if (syncCompareOverlay != null) syncCompareOverlay.setVisibility(View.VISIBLE);
         applySyncOverlayBackground();
@@ -9540,6 +9792,8 @@ public class ReaderActivity extends AppCompatActivity {
         updateCompareToggleButtonsVisibility();
         updateSyncControlsVisibility();
         updateSyncComparePages();
+        // 页码标签：进分屏即显示两窗各自的页码（对比漫画未就绪时那一侧为「--」）
+        updateSyncPageLabels();
     }
 
     /** 退出同步比较：收起覆盖层、清掉两图与在途回调，恢复悬浮窗/页码行按钮。 */
@@ -9562,8 +9816,12 @@ public class ReaderActivity extends AppCompatActivity {
         syncGestureInComparePanel = false;
         syncDividerTouchActive = false;
         syncDividerDragging = false;
+        syncLabelTouchActive = false;
         // 「同步翻页」开关保持不变（下次进入按它重算）；独立对比页码清空
         syncComparePageIndex = -1;
+        // 退出分屏： 「同步翻页」锚点一并丢弃（下次进分屏按当时的当前页重新定锚）
+        syncPagingAnchorMain = -1;
+        syncPagingAnchorCompare = -1;
         clearSyncImage(syncCompareOriginalImage);
         clearSyncImage(syncCompareCompareImage);
         if (syncCompareOverlay != null) syncCompareOverlay.setVisibility(View.GONE);
@@ -9657,6 +9915,8 @@ public class ReaderActivity extends AppCompatActivity {
         // 分割线画成两段（中间给控制条组让位）+ 控制条贴到分割线中点
         layoutSyncDividerLines();
         if (syncCompareEnabled) updateSyncControlsPosition();
+        // 页码标签贴着分割线两侧摆（竖屏贴屏幕左侧、横屏贴屏幕底部），跟着面板位置走不跟漫画走
+        layoutSyncPageLabels(landscape, w, h, splitPx, gap);
         // 面板尺寸变了：按当前适配档位重设基准倍率（此刻 panel 还是旧尺寸，
         // 紧随其后的面板 layout 监听会按新尺寸再算一次，属预期）
         applySyncFitLayout();
@@ -9676,6 +9936,8 @@ public class ReaderActivity extends AppCompatActivity {
                 }
             });
         }
+        // 标签文字跟位置走：首帧 / 旋转重建 / 互换（toggleSyncCompareSwapped 会调本方法）/ 拖动比例都在这里刷一遍
+        updateSyncPageLabels();
     }
 
     /**
@@ -9905,6 +10167,20 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     /**
+     * 触摸点是否落在分屏页码标签上（窗口坐标系，与 dispatchTouchEvent 的坐标同基准）。
+     * <p>标签紧贴分割线（距线 2dp）会压进 36dp 分割线触摸带，dispatchTouchEvent 用它把
+     * 落在标签上的整段手势吞掉：不触发「轻点分割线互换」，也不穿透成翻页 / 面板单击。</p>
+     * <p>★{@code !isTouchInSyncControls(x, y)}：分割比例到 0.2/0.8 极值时标签可能与贴分割线的
+     * 控制条按钮组重叠，命中控制条就不把这一下算作「落在标签上」，按钮点击优先（标签不吞按钮触摸）。</p>
+     */
+    private boolean isTouchOnSyncPageLabel(float x, float y) {
+        return syncCompareEnabled
+                && !isTouchInSyncControls(x, y)
+                && (isPointInView(x, y, syncPageLabelFirst)
+                || isPointInView(x, y, syncPageLabelSecond));
+    }
+
+    /**
      * 把 Activity 坐标系的事件转成「面板局部坐标」后再派发给该面板的 PhotoView。
      *
      * <p>★直接 {@code photo.dispatchTouchEvent(event)} 虽然能让双击 / 捏合 / 拖动跑起来，但
@@ -9980,6 +10256,46 @@ public class ReaderActivity extends AppCompatActivity {
         if (target < 0 || target >= total) return;   // 到头了：不循环，也不动主漫画
         syncComparePageIndex = Math.max(0, Math.min(target, total - 1));
         updateSyncComparePages();
+        // 只翻对比面板这条路径不经过 updatePageInfo()，标签必须在这里单独刷一次，
+        // 否则对比图已换页、对比侧标签还停在旧页号
+        updateSyncPageLabels();
+    }
+
+    /**
+     * 解析「对比面板当前应显示的页」——两窗共用的唯一出页口径。
+     *
+     * <p>「同步翻页」开 = <b>锚点式同步</b>：页码差恒定
+     * （{@code 对比页 = 锚点对比页 + (主漫画当前页 - 锚点主漫画页)}，再夹到对比漫画页数内）；
+     * 锚点缺失时就地按当前两窗页码建锚（只在无锚可依时发生一次）。</p>
+     * <p>「同步翻页」关 = 用对比海报自己的独立页码 {@link #syncComparePageIndex}。</p>
+     *
+     * @return 目标页（已 clamp 到对比漫画页数内）；-1=对比漫画无有效页（未就绪 / 页数为 0）。
+     */
+    private int resolveSyncComparePage() {
+        // ★必须留在建锚之前：对比漫画对象还没就绪时直接返回 -1，
+        //   否则会把「还没真正显示过的对比页」当成锚点记下来
+        if (compareComic == null) return -1;
+        int totalCompare = compareComic.getTotalPages();
+        if (totalCompare <= 0) return -1;
+        int cur = currentClampedMainPage();
+        if (!syncPagingEnabled) {
+            if (syncComparePageIndex < 0) {
+                syncComparePageIndex = Math.min(cur, totalCompare - 1);
+            }
+            return Math.max(0, Math.min(syncComparePageIndex, totalCompare - 1));
+        }
+        if (syncPagingAnchorMain < 0) {
+            syncPagingAnchorMain = cur;
+        }
+        if (syncPagingAnchorCompare < 0) {
+            // 锚点对比页缺失：已有的独立页码优先（关开关期间可能单独翻过对比面板），否则按主漫画当前页兜底
+            int base = (syncComparePageIndex >= 0)
+                    ? syncComparePageIndex
+                    : Math.min(cur, totalCompare - 1);
+            syncPagingAnchorCompare = Math.max(0, Math.min(base, totalCompare - 1));
+        }
+        int target = syncPagingAnchorCompare + (cur - syncPagingAnchorMain);
+        return Math.max(0, Math.min(target, totalCompare - 1));
     }
 
     /**
@@ -10056,24 +10372,18 @@ public class ReaderActivity extends AppCompatActivity {
             }
             return;
         }
-        int totalCompare = compareComic.getTotalPages();
-        if (totalCompare <= 0) {
+        // 对比面板页码：统一由 resolveSyncComparePage() 出页 ——
+        // 开关开=锚点式同步（两窗页码差恒定，不再把对比页对齐成主漫画页号）；
+        // 开关关=对比漫画自己的独立页码（点/滑对比面板只翻它，主漫画页码一概不动）
+        int comparePage = resolveSyncComparePage();
+        if (comparePage < 0) {
+            // 对比漫画没有有效页（未就绪 / 页数为 0）
             clearSyncImage(syncCompareCompareImage);
+            syncCompareKey = "";
             return;
         }
-        // 对比面板页码：「同步翻页」开=跟主漫画联动（原漫画页超出对比漫画页数时钉在最后一页）；
-        // 关=用对比漫画自己的独立页码（点/滑对比面板只翻它，主漫画页码一概不动）
-        int comparePage;
-        if (syncPagingEnabled) {
-            comparePage = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
-            syncComparePageIndex = comparePage;
-        } else {
-            if (syncComparePageIndex < 0) {
-                syncComparePageIndex = Math.max(0, Math.min(currentPageIndex, totalCompare - 1));
-            }
-            comparePage = Math.max(0, Math.min(syncComparePageIndex, totalCompare - 1));
-            syncComparePageIndex = comparePage;
-        }
+        // 开关开 / 关两种状态都写回：关开关时画面停在当前这一页，再开启时以它为定锚基准
+        syncComparePageIndex = comparePage;
         final String compareKey = compareComicPath + "@" + comparePage;
         if (compareKey.equals(syncCompareKey)) return;
         syncCompareKey = compareKey;

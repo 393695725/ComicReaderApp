@@ -127,6 +127,37 @@
                     android:layout_width="0dp"
                     android:layout_height="1dp" />
         </FrameLayout>
+
+        <!-- 分屏页码标签（"当前页/总页数"，1 基）：贴分割线两侧显示两个窗口各自的页码。
+             ★必须放在分割线之后声明（层级在面板与分割线上方），且直接挂在覆盖层上而不是
+               sync_compare_divider 里：横屏时分割线宽只有 36dp，放进去的标签会被 AT_MOST 36dp
+               限制，「100/200」这种文字放不下被截断；标签也不该受 36dp 触摸带的约束。
+             ★标签与分割线只留 2dp（紧贴分割线、贴在窗角），会压进 36dp 分割线触摸带；
+               落在标签上的手势由 ReaderActivity.dispatchTouchEvent 用 isTouchOnSyncPageLabel()
+               整段吞掉 → 点/拖标签不会触发「轻点分割线互换两窗」，也不会穿透成翻页/面板单击。
+             first = 上面板（横屏=左面板）位置、second = 下面板（横屏=右面板）位置：跟位置走、不跟漫画走，
+             互换（上下交换/左右交换）后两个文本对调。
+             样式（10sp 白字 / 灰底 / 9dp 圆角 / 左右 6dp 内边距）由 ReaderActivity.applySyncPageLabelStyle()
+             统一设置，位置由 layoutSyncPageLabels() 按分割线坐标摆放（竖屏贴左、横屏贴底）。 -->
+        <TextView
+                android:id="@+id/sync_page_label_first"
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:gravity="center"
+                android:textSize="10sp"
+                android:textColor="@color/white" />
+
+        <TextView
+                android:id="@+id/sync_page_label_second"
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:gravity="center"
+                android:textSize="10sp"
+                android:textColor="@color/white" />
     </FrameLayout>
 
     <!-- 导航栏层 - 覆盖在图片上方 -->
